@@ -121,6 +121,9 @@ func buildGalleryZip(dir string, meta *archivers.GalleryMetadata, record map[str
 		// The soundtrack travels with the slides; it is simply not one of them.
 		mediaNames = append(mediaNames, meta.Music.File)
 	}
+	if meta.Avatar != nil && meta.Avatar.File != "" {
+		mediaNames = append(mediaNames, meta.Avatar.File)
+	}
 	for _, name := range mediaNames {
 		// Media is stored uncompressed, matching the native flow: JPEG/MP4
 		// does not deflate meaningfully.

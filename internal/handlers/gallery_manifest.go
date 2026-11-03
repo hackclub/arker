@@ -144,6 +144,9 @@ func ServeGalleryManifest(c *gin.Context, store storage.Storage, db *gorm.DB) {
 			rawMetadataAvailable = true
 		case archivers.GalleryAudioFilename(file.Name):
 			audioEntry = file
+		case archivers.GalleryAvatarFilename(file.Name):
+			// The author's profile picture is not a card; metadata.json
+			// names it under author_avatar.
 		default:
 			mediaEntries = append(mediaEntries, file)
 		}

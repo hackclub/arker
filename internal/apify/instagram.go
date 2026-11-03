@@ -70,10 +70,11 @@ func (c *Client) instagramVideo(ctx context.Context, targetURL string, record ma
 // instagramGallery produces the gallery ZIP for a feed post.
 func (c *Client) instagramGallery(ctx context.Context, targetURL string, record map[string]any, usage *models.FallbackUsage, db *gorm.DB, logWriter io.Writer) (archivers.Result, error) {
 	return c.archiveGallery(ctx, galleryPlan{
-		Entries: instagramMediaEntries(record),
-		Audio:   instagramAudio(record),
-		Meta:    instagramGalleryMetadata(record, targetURL),
-		Record:  record,
+		Entries:   instagramMediaEntries(record),
+		Audio:     instagramAudio(record),
+		AvatarURL: instagramAvatarURL(record),
+		Meta:      instagramGalleryMetadata(record, targetURL),
+		Record:    record,
 		// /p/ URLs use the gallery route even when the post is one video; the
 		// record's poster is the only correct preview for an all-video bundle.
 		PosterURL: stringField(record, "thumbnail_url"),

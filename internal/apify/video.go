@@ -192,8 +192,11 @@ func metadataOnlyVideoArtifacts(meta *archivers.VideoMetadata, record map[string
 type galleryPlan struct {
 	Entries []mediaEntry
 	Audio   *galleryAudio
-	Meta    *archivers.GalleryMetadata
-	Record  map[string]any
+	// AvatarURL is the publishing account's profile picture, when the record
+	// offers one; it is stored in the bundle beside the slides.
+	AvatarURL string
+	Meta      *archivers.GalleryMetadata
+	Record    map[string]any
 	// PosterURL is used when no still image was stored to preview from.
 	PosterURL string
 	// Fetch overrides the fetcher; nil means Client.directFetch.
@@ -207,7 +210,7 @@ func (c *Client) archiveGallery(ctx context.Context, plan galleryPlan, usage *mo
 	if fetch == nil {
 		fetch = c.directFetch
 	}
-	result, _, totalBytes, err := c.buildGalleryArchive(ctx, plan.Entries, plan.Audio, plan.Meta, plan.Record, fetch, logWriter)
+	result, _, totalBytes, err := c.buildGalleryArchive(ctx, plan.Entries, plan.Audio, plan.AvatarURL, plan.Meta, plan.Record, fetch, logWriter)
 	if err != nil {
 		usage.Detail = truncate(err.Error(), 500)
 		c.recordUsage(db, usage)

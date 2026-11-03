@@ -256,6 +256,10 @@ func ServeGalleryList(c *gin.Context, storageInstance storage.Storage, db *gorm.
 			}
 			continue
 		}
+		if archivers.GalleryAvatarFilename(file.Name) {
+			// The author's profile picture is not a slide either.
+			continue
+		}
 		files = append(files, gin.H{
 			"name":         file.Name,
 			"size":         file.UncompressedSize64,
@@ -394,6 +398,8 @@ func galleryRawEntries(zr *zip.Reader) (media, raw []*zip.File, metadata *zip.Fi
 			metadata = f
 		case strings.HasSuffix(strings.ToLower(f.Name), ".json"):
 			raw = append(raw, f)
+		case archivers.GalleryAvatarFilename(f.Name):
+			// The author's profile picture is not one of the post's assets.
 		case !f.FileInfo().IsDir():
 			media = append(media, f)
 		}

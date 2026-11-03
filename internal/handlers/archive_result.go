@@ -126,6 +126,9 @@ type normalizedAuthor struct {
 	ID          string `json:"id,omitempty"`
 	Username    string `json:"username,omitempty"`
 	DisplayName string `json:"display_name,omitempty"`
+	// AvatarURL is the account's profile picture as stored with this
+	// capture, where the capture's record offered one. Absent otherwise.
+	AvatarURL string `json:"avatar_url,omitempty"`
 }
 
 type socialEngagement struct {
@@ -904,6 +907,14 @@ func buildGallerySocial(c *gin.Context, store storage.Storage, shortID string, i
 		}
 		if archivers.GalleryAudioFilename(f.Name) {
 			audioEntry = f
+			continue
+		}
+		if archivers.GalleryAvatarFilename(f.Name) {
+			// The author's picture belongs to the author, not the post's
+			// media; it is reported on post.author below.
+			if author != nil && meta.Avatar != nil && meta.Avatar.File == f.Name {
+				author.AvatarURL = fullPath(c, fmt.Sprintf("gallery/%s/file/%s", shortID, url.PathEscape(f.Name)))
+			}
 			continue
 		}
 		ct := galleryZipFileContentType(f)

@@ -75,9 +75,13 @@ type GalleryMetadata struct {
 	// Music is the sound attached to the post, when it has one. Additive: a
 	// post without music, and every archive written before this was
 	// recorded, omit it. See GalleryMusic for why it is not a Files entry.
-	Music       *GalleryMusic `json:"music,omitempty"`
-	ToolVersion string        `json:"gallery_dl_version,omitempty"`
-	ArchivedAt  string        `json:"archived_at"`
+	Music *GalleryMusic `json:"music,omitempty"`
+	// Avatar is the publishing account's profile picture, stored beside the
+	// slides when the capture's record offered one. Additive: omitted when
+	// it did not, and on every archive written before this was recorded.
+	Avatar      *GalleryAvatar `json:"author_avatar,omitempty"`
+	ToolVersion string         `json:"gallery_dl_version,omitempty"`
+	ArchivedAt  string         `json:"archived_at"`
 }
 
 // GalleryFile describes one downloaded media file inside the ZIP.

@@ -887,3 +887,48 @@ func TestHistoricalFollowerOnlyFailureDoesNotNeedPaidRecapture(t *testing.T) {
 		t.Fatalf("stale restriction leaked: %#v", failure)
 	}
 }
+
+// The author's profile picture is reported on post.author, not as a media
+// card, and the completeness count is the slides alone.
+func TestApiArchiveResultGalleryReportsAuthorAvatarOutsideMedia(t *testing.T) {
+	db := newHandlerLogTestDB(t)
+	store := storage.NewMemoryStorage()
+	seedGalleryCapture(t, db, store, "igavatar", "completed")
+	writeGalleryZipFixture(t, db, store, "igavatar", []struct{ name, body string }{
+		{"metadata.json", `{"source_url":"https://www.instagram.com/p/x/","extractor":"instagram","post_id":"x","author":"haven.riga.hackclub","author_name":"Haven Riga","file_count":1,"files":[{"name":"001.mp4","size":3,"content_type":"video/mp4","is_video":true}],"author_avatar":{"file":"avatar.jpg","content_type":"image/jpeg","size":3},"completeness":{"state":"complete","expected":1,"stored":1}}`},
+		{"001.mp4", "one"},
+		{"avatar.jpg", "pic"},
+		{"apify.json", `{"code":"x"}`},
+	})
+	if err := db.Model(&models.ArchiveItem{}).
+		Where("type = ?", utils.ArchiveTypeGalleryDl).
+		Update("completeness", archivers.CompletenessComplete).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	_, body := getResult(t, resultRouter(db, store), "igavatar")
+	social := socialOf(t, body)
+	if media := social["media"].([]any); len(media) != 1 {
+		t.Fatalf("media cards = %d, want 1 (the avatar must not be a card): %#v", len(media), media)
+	}
+	author := social["post"].(map[string]any)["author"].(map[string]any)
+	if avatar, _ := author["avatar_url"].(string); !strings.HasSuffix(avatar, "/gallery/igavatar/file/avatar.jpg") {
+		t.Errorf("author.avatar_url = %q", author["avatar_url"])
+	}
+}
+
+// A bundle without a stored picture reports no avatar_url at all.
+func TestApiArchiveResultGalleryWithoutAvatarOmitsIt(t *testing.T) {
+	db := newHandlerLogTestDB(t)
+	store := storage.NewMemoryStorage()
+	seedGalleryCapture(t, db, store, "noavatar", "completed")
+	writeGalleryZipFixture(t, db, store, "noavatar", []struct{ name, body string }{
+		{"metadata.json", `{"source_url":"https://www.instagram.com/p/y/","extractor":"instagram","post_id":"y","author":"someone","file_count":1,"files":[{"name":"001.jpg","size":3,"content_type":"image/jpeg"}],"completeness":{"state":"complete","expected":1,"stored":1}}`},
+		{"001.jpg", "one"},
+	})
+	_, body := getResult(t, resultRouter(db, store), "noavatar")
+	author := socialOf(t, body)["post"].(map[string]any)["author"].(map[string]any)
+	if _, ok := author["avatar_url"]; ok {
+		t.Errorf("author = %#v, want no avatar_url", author)
+	}
+}

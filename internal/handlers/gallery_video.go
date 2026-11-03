@@ -62,6 +62,8 @@ func projectGalleryVideo(store storage.Storage, db *gorm.DB, shortID string) (*g
 			}
 		case strings.HasSuffix(strings.ToLower(file.Name), ".json"):
 			hasRaw = true
+		case archivers.GalleryAvatarFilename(file.Name):
+			// The author's profile picture does not make a one-video post two.
 		default:
 			media = append(media, file)
 		}

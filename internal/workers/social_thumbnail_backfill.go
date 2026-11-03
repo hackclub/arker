@@ -560,7 +560,8 @@ func (w *SocialThumbnailBackfillWorker) thumbnailFromStoredGallery(item *models.
 	// Very old bundles predate metadata.json. Their flat, zero-padded media
 	// names preserve slide order, so scan image extensions in ZIP order.
 	for _, file := range zr.File {
-		if file.FileInfo().IsDir() || strings.HasSuffix(strings.ToLower(file.Name), ".json") || !galleryImageExtension(file.Name) {
+		if file.FileInfo().IsDir() || strings.HasSuffix(strings.ToLower(file.Name), ".json") || !galleryImageExtension(file.Name) ||
+			archivers.GalleryAvatarFilename(file.Name) {
 			continue
 		}
 		if thumb, err := originalFromZipFile(file); err == nil {

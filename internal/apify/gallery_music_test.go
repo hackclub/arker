@@ -82,7 +82,7 @@ func TestBuildGalleryArchiveStoresSoundtrackOutsideTheCount(t *testing.T) {
 		}
 		return int64(len(image)), os.WriteFile(dest, image, 0o644)
 	}
-	result, completeness, totalBytes, err := client.buildGalleryArchive(context.Background(), entries, tiktokAudio(record), meta, record, fetch, io.Discard)
+	result, completeness, totalBytes, err := client.buildGalleryArchive(context.Background(), entries, tiktokAudio(record), "", meta, record, fetch, io.Discard)
 	if err != nil {
 		t.Fatalf("buildGalleryArchive: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestBuildGalleryArchiveSoundtrackFailureIsMetadataOnly(t *testing.T) {
 		}
 		return int64(len(image)), os.WriteFile(dest, image, 0o644)
 	}
-	result, completeness, _, err := client.buildGalleryArchive(context.Background(), entries, tiktokAudio(record), meta, record, fetch, io.Discard)
+	result, completeness, _, err := client.buildGalleryArchive(context.Background(), entries, tiktokAudio(record), "", meta, record, fetch, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
