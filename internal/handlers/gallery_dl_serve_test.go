@@ -392,6 +392,37 @@ func TestServeGalleryListReturnsMetadataAndMediaOnly(t *testing.T) {
 	}
 }
 
+func TestServeGalleryListIncludesStoredProfilePicture(t *testing.T) {
+	db := newHandlerLogTestDB(t)
+	store := storage.NewMemoryStorage()
+	seedGalleryCapture(t, db, store, "7fbf9", "completed")
+	router := newGalleryRouter(db, store)
+
+	if err := db.Model(&models.ArchiveItem{}).Where("type = ?", "gallery-dl").Update("profile_picture_key", "author.jpg").Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, stored := range []bool{false, true} {
+		if stored {
+			storeTestObject(t, store, "author.jpg", []byte("picture"))
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://archive.test/gallery/7fbf9/list", nil))
+		var body struct {
+			ProfilePictureURL string `json:"profile_picture_url"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s, error = %v", rec.Code, rec.Body.String(), err)
+		}
+		want := ""
+		if stored {
+			want = "https://archive.test/avatar/7fbf9/gallery-dl"
+		}
+		if body.ProfilePictureURL != want {
+			t.Fatalf("stored = %v: profile URL = %q, want %q", stored, body.ProfilePictureURL, want)
+		}
+	}
+}
+
 func TestServeGalleryFileServesMediaWithCorrectType(t *testing.T) {
 	db := newHandlerLogTestDB(t)
 	storageInstance := storage.NewMemoryStorage()

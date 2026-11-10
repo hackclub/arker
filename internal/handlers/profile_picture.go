@@ -11,6 +11,7 @@ import (
 	"arker/internal/archivers"
 	"arker/internal/models"
 	"arker/internal/storage"
+	"arker/internal/thumbnail"
 	"arker/internal/utils"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -52,10 +53,8 @@ func ServeProfilePicture(c *gin.Context, store storage.Storage, db *gorm.DB) {
 		c.Status(http.StatusServiceUnavailable)
 		return
 	}
-	contentType := http.DetectContentType(data)
-	switch contentType {
-	case "image/jpeg", "image/png", "image/gif", "image/webp":
-	default:
+	_, _, _, contentType, ok := thumbnail.EncodedImageInfo(data)
+	if !ok {
 		c.Status(http.StatusServiceUnavailable)
 		return
 	}

@@ -76,23 +76,23 @@ func (r *bytesReaderAtCloser) ReadAt(p []byte, off int64) (int, error) {
 
 // openGalleryZip locates a capture's gallery-dl archive and opens it for
 // random access, preferring ranged reads over buffering the whole ZIP.
-func openGalleryZip(c *gin.Context, storageInstance storage.Storage, db *gorm.DB, shortID string) (*zip.Reader, func(), bool) {
+func openGalleryZip(c *gin.Context, storageInstance storage.Storage, db *gorm.DB, shortID string) (*zip.Reader, func(), *models.ArchiveItem) {
 	var item models.ArchiveItem
 	if err := db.Joins("JOIN captures ON captures.id = archive_items.capture_id").
 		Where("captures.short_id = ? AND archive_items.type = ?", shortID, utils.ArchiveTypeGalleryDl).
 		First(&item).Error; err != nil {
 		c.Status(http.StatusNotFound)
-		return nil, nil, false
+		return nil, nil, nil
 	}
 	if item.Status != "completed" {
 		c.Status(http.StatusNotFound)
-		return nil, nil, false
+		return nil, nil, nil
 	}
 
 	size, err := storageInstance.Size(item.StorageKey)
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Archive temporarily unavailable"})
-		return nil, nil, false
+		return nil, nil, nil
 	}
 
 	if seekable, ok := storageInstance.(storage.SeekableStorage); ok {
@@ -102,9 +102,9 @@ func openGalleryZip(c *gin.Context, storageInstance storage.Storage, db *gorm.DB
 			if err != nil {
 				reader.Close()
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "Archive is not a readable ZIP"})
-				return nil, nil, false
+				return nil, nil, nil
 			}
-			return zipReader, func() { reader.Close() }, true
+			return zipReader, func() { reader.Close() }, &item
 		}
 		// Fall through to buffering when the backend cannot seek this object.
 	}
@@ -113,28 +113,28 @@ func openGalleryZip(c *gin.Context, storageInstance storage.Storage, db *gorm.DB
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error": "Archive too large to browse; download the full archive instead",
 		})
-		return nil, nil, false
+		return nil, nil, nil
 	}
 
 	reader, err := storageInstance.Reader(item.StorageKey)
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Archive temporarily unavailable"})
-		return nil, nil, false
+		return nil, nil, nil
 	}
 	defer reader.Close()
 
 	data, err := io.ReadAll(reader)
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Failed to read archive"})
-		return nil, nil, false
+		return nil, nil, nil
 	}
 
 	zipReader, err := zip.NewReader(&bytesReaderAtCloser{data: data}, int64(len(data)))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Archive is not a readable ZIP"})
-		return nil, nil, false
+		return nil, nil, nil
 	}
-	return zipReader, func() {}, true
+	return zipReader, func() {}, &item
 }
 
 // openGalleryZipData opens a known completed gallery item without writing an
@@ -210,13 +210,16 @@ func openGalleryZipItemBuffered(storageInstance storage.Storage, item *models.Ar
 func ServeGalleryList(c *gin.Context, storageInstance storage.Storage, db *gorm.DB) {
 	shortID := c.Param("shortid")
 
-	zipReader, cleanup, ok := openGalleryZip(c, storageInstance, db, shortID)
-	if !ok {
+	zipReader, cleanup, item := openGalleryZip(c, storageInstance, db, shortID)
+	if item == nil {
 		return
 	}
 	defer cleanup()
 
 	manifest := gin.H{"short_id": shortID}
+	if avatar := profilePictureURL(c, storageInstance, shortID, item); avatar != "" {
+		manifest["profile_picture_url"] = avatar
+	}
 
 	for _, file := range zipReader.File {
 		if file.Name != galleryMetadataFilename {
@@ -608,8 +611,8 @@ func ServeGalleryFile(c *gin.Context, storageInstance storage.Storage, db *gorm.
 		return
 	}
 
-	zipReader, cleanup, ok := openGalleryZip(c, storageInstance, db, shortID)
-	if !ok {
+	zipReader, cleanup, item := openGalleryZip(c, storageInstance, db, shortID)
+	if item == nil {
 		return
 	}
 	defer cleanup()

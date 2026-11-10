@@ -36,12 +36,17 @@ func InitYtDlpProxy(proxyURL string) string {
 // YtDlpProxyArgs returns the --proxy arguments for yt-dlp invocations, or nil
 // when no proxy is configured.
 func YtDlpProxyArgs() []string {
+	if proxy := YtDlpProxyURL(); proxy != "" {
+		return []string{"--proxy", proxy}
+	}
+	return nil
+}
+
+// YtDlpProxyURL returns the proxy shared by native media lookups.
+func YtDlpProxyURL() string {
 	ytDlpProxyMu.RLock()
 	defer ytDlpProxyMu.RUnlock()
-	if ytDlpProxyURL == "" {
-		return nil
-	}
-	return []string{"--proxy", ytDlpProxyURL}
+	return ytDlpProxyURL
 }
 
 // InitYtDlpImpersonate configures yt-dlp's browser impersonation target.

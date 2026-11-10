@@ -67,8 +67,9 @@ type Config struct {
 
 // Client talks to the Apify REST API.
 type Client struct {
-	cfg  Config
-	http *http.Client
+	cfg                   Config
+	http                  *http.Client
+	facebookProfileLookup bool // resolve an owner avatar with gallery-dl when the actor omits it
 	// pollInterval is how long to sleep between run status polls when the
 	// API returns before the run finishes; shortened in tests.
 	pollInterval time.Duration
@@ -93,10 +94,11 @@ func New(cfg Config) *Client {
 		cfg.MaxRunCostUSD = 0.50
 	}
 	return &Client{
-		cfg:              cfg,
-		http:             &http.Client{Timeout: 5 * time.Minute},
-		pollInterval:     2 * time.Second,
-		costSettleDelays: defaultCostSettleDelays,
+		cfg:                   cfg,
+		http:                  &http.Client{Timeout: 5 * time.Minute},
+		pollInterval:          2 * time.Second,
+		facebookProfileLookup: true,
+		costSettleDelays:      defaultCostSettleDelays,
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -416,6 +417,8 @@ func TestYouTubeUnavailableVideoIsNotFound(t *testing.T) {
 
 func TestFacebookVideoArchivesDeliveryURL(t *testing.T) {
 	record := loadRecord(t, "facebook_video.json")
+	const avatar = "https://scontent.example.fbcdn.net/owner.jpg"
+	nestedObject(record, "owner")["displayPicture"] = map[string]any{"uri": avatar + "?ctp=s80x80"}
 	post := parseFacebookRecord(record, io.Discard)
 	if len(post.Entries) != 1 || !post.Entries[0].isVideo() {
 		t.Fatalf("fixture parsed as %+v", post)
@@ -423,8 +426,12 @@ func TestFacebookVideoArchivesDeliveryURL(t *testing.T) {
 	network := newFakeNetwork(runFor(ActorFacebook, record))
 	video := realMP4(t, true)
 	network.serve(post.Entries[0].URL, video)
+	network.serve(avatar, fakeJPEG(t))
 
 	result, log, _, _ := archive(t, network, "https://www.facebook.com/HackClubHQ/videos/1847881915262822/", utils.ArchiveTypeYtDlp)
+	if result.ProfilePicture == nil {
+		t.Fatal("video node author image was not captured")
+	}
 	meta := assertVideoResult(t, result, video)
 	if meta.Platform != "facebook" || meta.PostID != "1847881915262822" || meta.Author != "HackClubHQ" || meta.Engagement.Likes == nil || meta.DurationSeconds == nil {
 		t.Errorf("metadata = %+v", meta)
@@ -432,6 +439,32 @@ func TestFacebookVideoArchivesDeliveryURL(t *testing.T) {
 	// The video node carries no poster; the row preview is the first frame.
 	if result.Thumbnail == nil || len(result.Thumbnail.Data) == 0 || result.Thumbnail.Width == 0 {
 		t.Errorf("no poster frame extracted from the video\n%s", log)
+	}
+}
+
+func TestFacebookVideoLooksUpOwnerWhenActorOmitsProfilePicture(t *testing.T) {
+	record := loadRecord(t, "facebook_video.json")
+	post := parseFacebookRecord(record, io.Discard)
+	network := newFakeNetwork(runFor(ActorFacebook, record))
+	network.serve(post.Entries[0].URL, fakeMP4(2500))
+	const avatar = "https://scontent.example.fbcdn.net/owner.jpg"
+	network.serve(avatar, fakeJPEG(t))
+
+	bin := t.TempDir()
+	script := "#!/bin/sh\nfor last; do :; done\n[ \"$last\" = 'https://www.facebook.com/" + post.AuthorID + "/avatar' ] || exit 1\nprintf '%s\\n' '" + avatar + "'\n"
+	if err := os.WriteFile(bin+"/gallery-dl", []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	client, db := newTestClient(t, network)
+	client.facebookProfileLookup = true
+	result, err := client.ArchiveFallback(context.Background(), "https://www.facebook.com/HackClubHQ/videos/1847881915262822/", utils.ArchiveTypeYtDlp, io.Discard, db, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeResultData(result)
+	if result.ProfilePicture == nil || result.ProfilePicture.Extension != ".jpg" {
+		t.Fatal("missing profile picture from the video owner's account")
 	}
 }
 
@@ -502,10 +535,23 @@ func TestFacebookReelPostShapeRetriesAsWatchURL(t *testing.T) {
 	video := fakeMP4(2500)
 	network.serve(post.Entries[0].URL, video)
 
+	avatar := stringField(nestedObject(first, "short_form_video_context", "video_owner", "displayPicture"), "uri")
+	parsedAvatar, err := url.Parse(avatar)
+	if err != nil || parsedAvatar.Query().Get("ctp") == "" {
+		t.Fatal("fixture missing cropped Reel avatar")
+	}
+	q := parsedAvatar.Query()
+	q.Del("ctp")
+	parsedAvatar.RawQuery = q.Encode()
+	network.serve(parsedAvatar.String(), fakeJPEG(t))
+
 	client, db := newTestClient(t, network)
 	result, err := client.ArchiveFallback(context.Background(), "https://www.facebook.com/reel/1121155692481577/", utils.ArchiveTypeYtDlp, io.Discard, db, 7)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if result.ProfilePicture == nil {
+		t.Fatal("Reel author image was lost during watch retry")
 	}
 	meta := assertVideoResult(t, result, video)
 	if meta.PostID != "1121155692481577" {

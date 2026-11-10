@@ -159,10 +159,11 @@ acting as a floor.
 
 New social post captures store the author's profile picture when the extractor
 identifies the account and Arker can fetch a supported image. The original
-JPEG, PNG, GIF, or WebP is stored as a separate object for that capture. The
+JPEG, PNG, GIF, WebP, AVIF, or HEIC/HEIF is stored as a separate object for that capture. The
 archive API exposes its absolute URL at
 `social_post.post.author.profile_picture_url`; the video and gallery manifests
-expose the same field at the top level.
+expose the same field at the top level. The archive viewer shows the image
+beside the author name.
 
 `GET /avatar/:shortid/:type` and `HEAD /avatar/:shortid/:type` serve the stored
 image publicly, where `type` is `yt-dlp` or `gallery-dl`. If the image is

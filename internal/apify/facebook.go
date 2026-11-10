@@ -37,23 +37,24 @@ func facebookRunInput(targetURL string) facebookInput {
 
 // facebookPost is the platform-neutral reading of either record shape.
 type facebookPost struct {
-	ID         string
-	URL        string
-	Title      string
-	Text       string
-	AuthorName string
-	AuthorID   string
-	PageName   string
-	Date       string
-	Duration   *float64
-	Likes      *int64
-	Comments   *int64
-	Shares     *int64
-	Views      *int64
-	Width      *int64
-	Height     *int64
-	Poster     string
-	Entries    []mediaEntry
+	ID                 string
+	URL                string
+	Title              string
+	Text               string
+	AuthorName         string
+	AuthorID           string
+	PageName           string
+	Date               string
+	Duration           *float64
+	Likes              *int64
+	Comments           *int64
+	Shares             *int64
+	Views              *int64
+	Width              *int64
+	Height             *int64
+	Poster             string
+	ProfilePictureURLs []string
+	Entries            []mediaEntry
 }
 
 func (c *Client) archiveFacebook(ctx context.Context, targetURL, itemType string, logWriter io.Writer, db *gorm.DB, itemID uint, shortID string) (archivers.Result, error) {
@@ -132,6 +133,7 @@ func (c *Client) facebookResolveOnce(ctx context.Context, usage *models.Fallback
 	}
 	*usage = *retryUsage
 	retryPost := parseFacebookRecord(retryRecord, logWriter)
+	retryPost.ProfilePictureURLs = archivers.FacebookProfilePictureURLs(record)
 	// The first record often has the text and counts the video node lacks.
 	if retryPost.Text == "" {
 		retryPost.Text = post.Text
@@ -141,6 +143,9 @@ func (c *Client) facebookResolveOnce(ctx context.Context, usage *models.Fallback
 	}
 	if retryPost.AuthorName == "" {
 		retryPost.AuthorName = post.AuthorName
+	}
+	if retryPost.AuthorID == "" {
+		retryPost.AuthorID = post.AuthorID
 	}
 	if retryPost.PageName == "" {
 		retryPost.PageName = post.PageName
@@ -191,11 +196,12 @@ func (c *Client) facebookVideo(ctx context.Context, targetURL string, logWriter 
 	}
 	logFacebookMetadata(logWriter, post)
 	return c.archiveVideo(ctx, videoPlan{
-		URL:          videoURL,
-		Metadata:     facebookVideoMetadata(post, targetURL, videoURL),
-		Record:       record,
-		ThumbnailURL: post.Poster,
-		TempPattern:  "arker-apify-fb-*.mp4",
+		URL:                videoURL,
+		Metadata:           facebookVideoMetadata(post, targetURL, videoURL),
+		Record:             record,
+		ThumbnailURL:       post.Poster,
+		ProfilePictureURLs: post.ProfilePictureURLs,
+		TempPattern:        "arker-apify-fb-*.mp4",
 	}, usage, db, logWriter)
 }
 
@@ -218,10 +224,12 @@ func (c *Client) facebookGallery(ctx context.Context, targetURL string, logWrite
 
 	meta := facebookGalleryMetadata(post, targetURL)
 	result, err := c.archiveGallery(ctx, galleryPlan{
-		Entries:   post.Entries,
-		Meta:      meta,
-		Record:    record,
-		PosterURL: post.Poster,
+		Entries:            post.Entries,
+		Meta:               meta,
+		Record:             record,
+		PosterURL:          post.Poster,
+		ProfilePictureURLs: post.ProfilePictureURLs,
+		AuthorID:           post.AuthorID,
 	}, usage, db, logWriter)
 	if err != nil {
 		return archivers.Result{}, err
@@ -256,7 +264,7 @@ func parseFacebookVideoNode(record map[string]any) facebookPost {
 		Comments:   intField(record, "total_comment_count"),
 		Width:      intField(record, "width"),
 		Height:     intField(record, "height"),
-		Poster:     facebookStripCTP(stringField(nestedObject(record, "preferred_thumbnail", "image"), "uri")),
+		Poster:     utils.FacebookStripCTP(stringField(nestedObject(record, "preferred_thumbnail", "image"), "uri")),
 	}
 	if page := stringField(record, "pageName"); page != "" && page != "reel" && page != "watch" {
 		post.PageName = page
@@ -304,12 +312,13 @@ func facebookPageFromURL(rawURL string) string {
 
 func parseFacebookPostRecord(record map[string]any, logWriter io.Writer) facebookPost {
 	user := nestedObject(record, "user")
+	videoOwner := nestedObject(record, "short_form_video_context", "video_owner")
 	post := facebookPost{
 		ID:         firstNonEmptyString(stringField(record, "postId"), stringField(record, "post_id")),
 		URL:        firstNonEmptyString(stringField(record, "url"), stringField(record, "topLevelUrl"), stringField(record, "facebookUrl")),
 		Text:       firstNonEmptyString(stringField(record, "text"), stringField(nestedObject(record, "message"), "text")),
-		AuthorName: stringField(user, "name"),
-		AuthorID:   stringField(user, "id"),
+		AuthorName: firstNonEmptyString(stringField(user, "name"), stringField(videoOwner, "name")),
+		AuthorID:   firstNonEmptyString(stringField(user, "id"), stringField(videoOwner, "id")),
 		PageName:   stringField(record, "pageName"),
 		Date:       firstNonEmptyString(timestampString(record["time"]), timestampString(record["timestamp"]), timestampString(record["creation_time"])),
 		Likes:      intField(record, "likes"),
@@ -325,7 +334,7 @@ func parseFacebookPostRecord(record map[string]any, logWriter io.Writer) faceboo
 		}
 		switch stringField(media, "__typename") {
 		case "Photo":
-			u := facebookStripCTP(firstNonEmptyString(stringField(nestedObject(media, "image"), "uri"), stringField(media, "thumbnail")))
+			u := utils.FacebookStripCTP(firstNonEmptyString(stringField(nestedObject(media, "image"), "uri"), stringField(media, "thumbnail")))
 			if u == "" || seen[u] {
 				continue
 			}
@@ -346,7 +355,7 @@ func parseFacebookPostRecord(record map[string]any, logWriter io.Writer) faceboo
 			seen[u] = true
 			post.Entries = append(post.Entries, mediaEntry{URL: u, Type: "Video"})
 			if post.Poster == "" {
-				post.Poster = facebookStripCTP(firstNonEmptyString(stringField(nestedObject(media, "image"), "uri"), stringField(media, "thumbnail")))
+				post.Poster = utils.FacebookStripCTP(firstNonEmptyString(stringField(nestedObject(media, "image"), "uri"), stringField(media, "thumbnail")))
 			}
 			if post.Duration == nil {
 				if ms := floatField(media, "playable_duration_in_ms"); ms != nil && *ms > 0 {
@@ -400,22 +409,6 @@ func facebookCommentCount(record map[string]any) *int64 {
 		return &v
 	}
 	return nil
-}
-
-// facebookStripCTP removes the `ctp=` crop parameter from a CDN image URL.
-// With it the CDN serves a 590px rendition; without it, the full size.
-func facebookStripCTP(rawURL string) string {
-	if rawURL == "" || !strings.Contains(rawURL, "ctp=") {
-		return rawURL
-	}
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return rawURL
-	}
-	q := parsed.Query()
-	q.Del("ctp")
-	parsed.RawQuery = q.Encode()
-	return parsed.String()
 }
 
 func facebookAuthorHandle(post facebookPost) string {

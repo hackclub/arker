@@ -220,6 +220,8 @@
 		}
 		.video-meta .video-title { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
 		.video-meta .video-author { font-weight: 600; }
+		.post-author-with-avatar { display: flex; align-items: center; gap: 8px; }
+		.post-author-avatar { width: 28px; height: 28px; flex: none; border-radius: 50%; object-fit: cover; }
 		.video-meta .video-sub { color: #666; font-size: 13px; margin-top: 3px; }
 		.video-meta .video-description { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 		.video-meta .video-tags { color: #666; font-size: 13px; margin-top: 10px; overflow-wrap: anywhere; }
@@ -344,9 +346,26 @@
         const currentType = '{{.current_type}}';
         let logPollingInterval = null;
 
-        // Renders the gallery-dl tab: post metadata plus every downloaded slide.
-        // The file list comes from the archive itself, so the page can only ever
-        // show media that is actually stored.
+		function appendPostAuthor(container, className, name, profilePictureURL) {
+			const author = document.createElement("div");
+			author.className = className;
+			if (profilePictureURL) {
+				const avatar = document.createElement("img");
+				avatar.className = "post-author-avatar";
+				avatar.alt = "";
+				avatar.addEventListener("error", () => {
+					avatar.remove();
+					author.classList.remove("post-author-with-avatar");
+				}, { once: true });
+				author.classList.add("post-author-with-avatar");
+				author.appendChild(avatar);
+				avatar.src = profilePictureURL;
+			}
+			if (name) author.appendChild(document.createTextNode(name));
+			container.appendChild(author);
+		}
+
+        // Renders post metadata and the stored slides listed by the gallery archive.
 		async function loadGallery() {
             const itemsEl = document.getElementById('gallery-items');
             const metaEl = document.getElementById('gallery-meta');
@@ -360,15 +379,12 @@
                 const meta = data.metadata || {};
                 metaEl.innerHTML = '';
 
-                if (meta.author || meta.author_name) {
+                if (meta.author || meta.author_name || data.profile_picture_url) {
                     const name = meta.author_name && meta.author
                         ? `${meta.author_name} (@${meta.author})`
                         : (meta.author ? `@${meta.author}` : meta.author_name);
-                    const authorEl = document.createElement('div');
-                    authorEl.className = 'gallery-author';
-                    authorEl.textContent = name;
-                    metaEl.appendChild(authorEl);
-		}
+                    appendPostAuthor(metaEl, "gallery-author", name, data.profile_picture_url);
+                }
 
                 const sub = [];
                 if (meta.extractor) sub.push(meta.extractor);
@@ -520,11 +536,8 @@
 				}
 
 				const author = meta.author || meta.uploader || meta.channel;
-				if (author) {
-					const authorEl = document.createElement('div');
-					authorEl.className = 'video-author';
-					authorEl.textContent = author;
-					metaEl.appendChild(authorEl);
+				if (author || manifest.profile_picture_url) {
+					appendPostAuthor(metaEl, "video-author", author, manifest.profile_picture_url);
 				}
 
 				const sub = [];

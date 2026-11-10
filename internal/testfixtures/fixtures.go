@@ -26,6 +26,12 @@ import (
 	"testing"
 )
 
+// BMFFStillHeader is a synthetic still-image header with a 16×16 ispe box.
+func BMFFStillHeader(brand string) []byte {
+	return []byte("\x00\x00\x00\x18ftyp" + brand + "\x00\x00\x00\x00" + brand +
+		"mif1\x00\x00\x00\x14ispe\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x10")
+}
+
 // Origin records how a fixture was obtained. It is not decoration: a live
 // capture proves the shape is real today, while a constructed one is only as
 // good as the documentation behind it, and a reviewer needs to tell them

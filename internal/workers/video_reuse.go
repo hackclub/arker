@@ -178,6 +178,11 @@ func saveRefreshedArchiveResult(ctx context.Context, result archivers.Result, ke
 		}
 	}
 
+	profilePictureKey := storeProfilePicture(result.ProfilePicture, keyBase, store)
+	if profilePictureKey == "" {
+		profilePictureKey = prior.ProfilePictureKey
+	}
+
 	updates := map[string]interface{}{
 		"status":              "completed",
 		"storage_key":         prior.StorageKey,
@@ -185,7 +190,7 @@ func saveRefreshedArchiveResult(ctx context.Context, result archivers.Result, ke
 		"file_size":           prior.FileSize,
 		"metadata_key":        metadataKey,
 		"raw_metadata_key":    rawMetadataKey,
-		"profile_picture_key": storeProfilePicture(result.ProfilePicture, keyBase, store),
+		"profile_picture_key": profilePictureKey,
 	}
 	// Source describes the provenance of the stored bytes, which are the
 	// earlier capture's; the refreshed sidecars do not change that.

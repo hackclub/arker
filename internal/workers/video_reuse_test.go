@@ -211,6 +211,41 @@ func TestRepeatVideoCaptureInheritsSidecarsWhenRefreshFails(t *testing.T) {
 	}
 }
 
+func TestRefreshedVideoRetainsPriorProfilePicture(t *testing.T) {
+	for _, name := range []string{"missing avatar", "upload failure", "fresh avatar"} {
+		t.Run(name, func(t *testing.T) {
+			db := newWorkerTestDB(t)
+			var store storage.Storage = storage.NewMemoryStorage()
+			url := "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+			prior := seedPriorVideoCapture(t, db, store, url, "old01", func(item *models.ArchiveItem) {
+				item.ProfilePictureKey = "old01/profile.jpg"
+			})
+			item := newPendingVideoItem(t, db, url, "new01")
+			result := archivers.Result{Metadata: &archivers.Sidecar{Data: []byte(`{"title":"Refreshed"}`)}}
+			want := prior.ProfilePictureKey
+			if name != "missing avatar" {
+				result.ProfilePicture = &archivers.ProfilePicture{Extension: ".jpg", Data: []byte("fresh picture")}
+			}
+			if name == "upload failure" {
+				store = selectiveFailStorage{Storage: store, failSubstring: "-profile"}
+			}
+			if name == "fresh avatar" {
+				want = "new01/video-profile.jpg"
+			}
+			if err := saveRefreshedArchiveResult(context.Background(), result, "new01/video", &prior, store, db, &item, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			var got models.ArchiveItem
+			if err := db.First(&got, item.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != "completed" || got.ProfilePictureKey != want {
+				t.Fatalf("status = %q, profile key = %q, want %q", got.Status, got.ProfilePictureKey, want)
+			}
+		})
+	}
+}
+
 // A legacy prior item that never stored sidecars cannot satisfy a new capture
 // when the refresh fails: only a full run can produce metadata, so it runs.
 func TestRepeatVideoCaptureFallsBackToFullRunWithoutStoredMetadata(t *testing.T) {

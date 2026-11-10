@@ -60,6 +60,20 @@ func TestProfilePictureExposure(t *testing.T) {
 		}
 	}
 
+	for _, brand := range []string{"avif", "heic"} {
+		data := testfixtures.BMFFStillHeader(brand)
+		key := "profile." + brand
+		storeTestObject(t, store, key, data)
+		if err := db.Model(&models.ArchiveItem{}).Where("capture_id = ?", capture.ID).Update("profile_picture_key", key).Error; err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/avatar/vid01/yt-dlp", nil))
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/"+brand || !bytes.Equal(rec.Body.Bytes(), data) {
+			t.Fatalf("%s avatar status = %d, headers = %v", brand, rec.Code, rec.Header())
+		}
+	}
+
 	if err := db.Model(&models.ArchiveItem{}).Where("capture_id = ?", capture.ID).Update("profile_picture_key", "").Error; err != nil {
 		t.Fatal(err)
 	}

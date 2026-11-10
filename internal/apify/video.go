@@ -47,7 +47,8 @@ type videoPlan struct {
 	// Record is the raw actor item, stored sanitized beside the metadata.
 	Record map[string]any
 	// ThumbnailURL is the platform's poster; optional.
-	ThumbnailURL string
+	ThumbnailURL       string
+	ProfilePictureURLs []string
 	// TempPattern names the temp file (for log readability).
 	TempPattern string
 }
@@ -158,7 +159,7 @@ func (c *Client) archiveVideo(ctx context.Context, plan videoPlan, usage *models
 		Extension:      ".mp4",
 		ContentType:    "video/mp4",
 		Thumbnail:      thumb,
-		ProfilePicture: (archivers.ProfilePictureFetcher{Transport: c.http.Transport}).Capture(ctx, meta.Platform, meta.Uploader, meta.AuthorID, plan.Record, logWriter),
+		ProfilePicture: c.profilePictureFetcher(meta.Platform).Capture(ctx, meta.Platform, meta.Uploader, meta.AuthorID, plan.Record, logWriter, plan.ProfilePictureURLs...),
 		Source:         models.ArchiveSourceApify,
 		Metadata:       &archivers.Sidecar{Data: metadataJSON},
 		RawMetadata:    raw,
@@ -199,7 +200,9 @@ type galleryPlan struct {
 	Meta      *archivers.GalleryMetadata
 	Record    map[string]any
 	// PosterURL is used when no still image was stored to preview from.
-	PosterURL string
+	PosterURL          string
+	ProfilePictureURLs []string
+	AuthorID           string
 	// Fetch overrides the fetcher; nil means Client.directFetch.
 	Fetch mediaFetcher
 }
@@ -220,7 +223,7 @@ func (c *Client) archiveGallery(ctx context.Context, plan galleryPlan, usage *mo
 	if result.Thumbnail == nil && plan.PosterURL != "" {
 		result.Thumbnail = c.thumbnailFromURL(ctx, plan.PosterURL, logWriter)
 	}
-	result.ProfilePicture = (archivers.ProfilePictureFetcher{Transport: c.http.Transport}).Capture(ctx, plan.Meta.Extractor, plan.Meta.Author, "", plan.Record, logWriter)
+	result.ProfilePicture = c.profilePictureFetcher(plan.Meta.Extractor).Capture(ctx, plan.Meta.Extractor, plan.Meta.Author, plan.AuthorID, plan.Record, logWriter, plan.ProfilePictureURLs...)
 	usage.Success = true
 	usage.Detail = fmt.Sprintf("gallery %d file(s), %d bytes", len(plan.Meta.Files), totalBytes)
 	c.recordUsage(db, usage)
@@ -237,4 +240,8 @@ func (c *Client) kvsCountingFetch(usage *models.FallbackUsage) mediaFetcher {
 		}
 		return size, err
 	}
+}
+
+func (c *Client) profilePictureFetcher(platform string) archivers.ProfilePictureFetcher {
+	return archivers.ProfilePictureFetcher{Transport: c.http.Transport, UseGalleryDL: platform == "facebook" && c.facebookProfileLookup}
 }

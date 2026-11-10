@@ -129,7 +129,7 @@ func OriginalFromReader(r io.Reader) (*Thumb, error) {
 		return nil, fmt.Errorf("thumbnail: original image exceeds %d-byte limit", MaxOriginalBytes)
 	}
 
-	width, height, _, _, ok := encodedImageInfo(data)
+	width, height, _, _, ok := EncodedImageInfo(data)
 	if !ok {
 		return nil, errors.New("thumbnail: unsupported or unreadable source image format")
 	}
@@ -197,7 +197,7 @@ func encodeSocialJPEG(src image.Image, bounds image.Rectangle, width, height int
 // format. It falls back to the historical JPEG extension for old callers and
 // deliberately synthetic test thumbnails that predate format preservation.
 func FileExtension(data []byte) string {
-	if _, _, extension, _, ok := encodedImageInfo(data); ok {
+	if _, _, extension, _, ok := EncodedImageInfo(data); ok {
 		return extension
 	}
 	return Extension
@@ -207,18 +207,18 @@ func FileExtension(data []byte) string {
 // thumbnail endpoint. Existing thumbnails are JPEG; new social thumbnails may
 // retain JPEG, PNG, GIF or WebP exactly as the provider published them.
 func ContentTypeForData(data []byte) string {
-	if _, _, _, contentType, ok := encodedImageInfo(data); ok {
+	if _, _, _, contentType, ok := EncodedImageInfo(data); ok {
 		return contentType
 	}
 	return ContentType
 }
 
-// encodedImageInfo recognizes every still format gallery-dl may archive.
+// EncodedImageInfo recognizes every still format gallery-dl may archive.
 // Go's image packages decode JPEG/PNG/GIF/WebP headers. AVIF and HEIC/HEIF are
 // ISO-BMFF containers; retaining their original bytes needs only the ftyp brand
 // and the standardized ispe (image spatial extents) property, not a pixel
 // decoder or re-encoder.
-func encodedImageInfo(data []byte) (width, height int, extension, contentType string, ok bool) {
+func EncodedImageInfo(data []byte) (width, height int, extension, contentType string, ok bool) {
 	if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 		if extension, contentType, ok := imageFormat(format); ok {
 			return cfg.Width, cfg.Height, extension, contentType, true

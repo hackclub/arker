@@ -75,6 +75,7 @@ class Element {
   set innerHTML(value) { this._innerHTML = String(value); this.childNodes = []; }
   get innerHTML() { return this._innerHTML; }
   setAttribute() {}
+  addEventListener() {}
   focus() {}
   select() {}
 }
@@ -88,6 +89,7 @@ let onDOMContentLoaded;
 const document = {
   body: new Element('body'),
   createElement: tagName => new Element(tagName),
+  createTextNode: textContent => ({ textContent }),
   getElementById: id => elements.get(id) || null,
   addEventListener: (event, callback) => {
     if (event === 'DOMContentLoaded') onDOMContentLoaded = callback;
@@ -107,6 +109,7 @@ async function fetch(url) {
       status: 200,
       json: async () => ({
         metadata_available: true,
+        profile_picture_url: "/avatar/vid01/yt-dlp",
         metadata: {
           title: 'Fixture title',
           author: 'Fixture author',
@@ -137,6 +140,10 @@ async function fetch(url) {
   await new Promise(resolve => globalThis.setTimeout(resolve, 20));
 
   const meta = elements.get('video-meta');
+  const author = meta.childNodes.find(child => child.className === "video-author");
+  if (author?.childNodes[0]?.src !== "/avatar/vid01/yt-dlp" || author.childNodes[1]?.textContent !== "Fixture author") {
+    throw new Error("video avatar and author were not rendered together");
+  }
   const title = meta.childNodes.find(child => child.className === 'video-title');
   if (!title || title.textContent !== 'Fixture title') {
     throw new Error('video metadata was not rendered: ' + JSON.stringify({
@@ -220,6 +227,10 @@ func TestDisplayGalleryCompletenessBadge(t *testing.T) {
 		{"legacy bundle with no record", `"file_count": 1`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			avatarURL := "/avatar/gal01/gallery-dl"
+			if tc.name == "legacy bundle with no record" {
+				avatarURL = ""
+			}
 			harness := fmt.Sprintf(`
 const hostConsole = globalThis.console;
 const errors = [];
@@ -240,6 +251,7 @@ class Element {
   set innerHTML(v) { this._innerHTML = String(v); this.childNodes = []; }
   get innerHTML() { return this._innerHTML; }
   setAttribute() {}
+  addEventListener() {}
   focus() {}
   select() {}
 }
@@ -254,6 +266,7 @@ let onDOMContentLoaded;
 const document = {
   body: new Element('body'),
   createElement: tag => new Element(tag),
+  createTextNode: textContent => ({ textContent }),
   getElementById: id => elements.get(id) || null,
   addEventListener: (e, cb) => { if (e === 'DOMContentLoaded') onDOMContentLoaded = cb; },
   execCommand: () => true,
@@ -268,6 +281,7 @@ async function fetch(url) {
   if (url === '/gallery/gal01/list') {
     return { ok: true, status: 200, json: async () => ({
       short_id: 'gal01',
+      profile_picture_url: %q,
       metadata: { author: 'someone', extractor: 'instagram', description: 'caption', %s },
       files: [{ name: '001.jpg', content_type: 'image/jpeg', url: '/gallery/gal01/file/001.jpg' }],
     }) };
@@ -284,6 +298,12 @@ async function fetch(url) {
   await new Promise(resolve => globalThis.setTimeout(resolve, 20));
 
   const meta = elements.get('gallery-meta');
+  const author = meta.childNodes.find(child => child.className === "gallery-author");
+  const avatarURL = %q;
+  if (avatarURL ? author?.childNodes[0]?.src !== avatarURL : author?.childNodes.some(child => child.tagName === "IMG")) {
+    throw new Error("gallery avatar did not match archive availability");
+  }
+  if (!author?.childNodes.some(child => child.textContent === "@someone")) throw new Error("gallery author is missing");
   const badge = meta.childNodes.find(child => child.className === 'gallery-completeness');
   const want = %q;
   if (want === '') {
@@ -297,7 +317,7 @@ async function fetch(url) {
   if (!elements.get('gallery-items').childNodes.length) throw new Error('media was not rendered');
   if (errors.length) throw new Error('viewer logged errors: ' + errors.join(' | '));
 })().catch(error => { hostConsole.error(error.stack || String(error)); process.exitCode = 1; });
-`, tc.completeness, script, tc.wantBadge)
+`, avatarURL, tc.completeness, script, avatarURL, tc.wantBadge)
 
 			scriptPath := filepath.Join(t.TempDir(), "display-gallery-smoke.js")
 			if err := os.WriteFile(scriptPath, []byte(harness), 0o600); err != nil {

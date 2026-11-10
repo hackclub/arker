@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"arker/internal/thumbnail"
 	"arker/internal/utils"
 	_ "golang.org/x/image/webp"
 	"golang.org/x/net/html"
@@ -31,17 +32,30 @@ type ProfilePicture struct {
 }
 
 type ProfilePictureFetcher struct {
-	Transport    http.RoundTripper
-	UseGalleryDL bool
+	Transport     http.RoundTripper
+	UseGalleryDL  bool
+	UseMediaProxy bool
 }
 
 // Capture uses the post author's fields from the unsanitized
 // extractor record, since signed CDN URLs may need their original query.
 // Fallback profile lookups use only an account identifier on a known service.
-func (f ProfilePictureFetcher) Capture(ctx context.Context, platform, handle, id string, record map[string]any, logWriter io.Writer) *ProfilePicture {
+func (f ProfilePictureFetcher) Capture(ctx context.Context, platform, handle, id string, record map[string]any, logWriter io.Writer, additionalURLs ...string) *ProfilePicture {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	candidates := profilePictureURLs(platform, record)
+	if f.UseMediaProxy && f.Transport == nil {
+		if rawProxy := utils.YtDlpProxyURL(); rawProxy != "" {
+			proxy, err := url.Parse(rawProxy)
+			if err != nil {
+				fmt.Fprintln(logWriter, "Author profile picture skipped because the media proxy URL is invalid")
+				return nil
+			}
+			transport := &http.Transport{Proxy: http.ProxyURL(proxy), ForceAttemptHTTP2: true}
+			defer transport.CloseIdleConnections()
+			f.Transport = transport
+		}
+	}
+	candidates := append(profilePictureURLs(platform, record), additionalURLs...)
 	for _, candidate := range candidates {
 		if picture := f.downloadProfilePicture(ctx, candidate); picture != nil {
 			return picture
@@ -80,7 +94,7 @@ func profilePictureURLs(platform string, record map[string]any) []string {
 	case "bluesky":
 		fields = []string{"author.avatar"}
 	case "facebook":
-		fields = []string{"user.profilePic", "owner.profile_picture.uri", "owner.profilePic"}
+		return FacebookProfilePictureURLs(record)
 	case "pinterest":
 		fields = []string{"pinner.imageUrl", "pinner.image_large_url", "pinner.image_medium_url", "pinner.image_small_url"}
 	case "reddit":
@@ -108,6 +122,24 @@ func profilePictureURLs(platform string, record map[string]any) []string {
 		owner := profileField(record, "owner.nsid")
 		if numericProfileID.MatchString(farm) && numericProfileID.MatchString(server) && server != "0" && flickrProfileID.MatchString(owner) {
 			urls = append(urls, "https://farm"+farm+".staticflickr.com/"+server+"/buddyicons/"+owner+".jpg")
+		}
+	}
+	return urls
+}
+
+// FacebookProfilePictureURLs returns the post owner images from both actor record shapes.
+func FacebookProfilePictureURLs(record map[string]any) []string {
+	var urls []string
+	for _, field := range []string{
+		"short_form_video_context.video_owner.displayPicture.uri",
+		"user.profilePic",
+		"owner.displayPicture.uri",
+		"owner.profile_picture.uri",
+		"owner.profilePic",
+		"video.owner.displayPicture.uri",
+	} {
+		if picture := profileField(record, field); picture != "" {
+			urls = append(urls, utils.FacebookStripCTP(picture))
 		}
 	}
 	return urls
@@ -266,8 +298,8 @@ func (f ProfilePictureFetcher) profileOpenGraphImage(ctx context.Context, profil
 
 var profileImageHosts = []string{
 	"cdninstagram.com", "fbcdn.net", "tiktokcdn.com", "tiktokcdn-us.com",
-	"tiktokcdn-eu.com", "tiktokv.com", "ibytedtos.com", "pbs.twimg.com", "cdn.bsky.app",
-	"i.pinimg.com", "redd.it", "redditstatic.com", "staticflickr.com",
+	"tiktokcdn-eu.com", "tiktok.com", "tiktokv.com", "ibytedtos.com", "pbs.twimg.com", "cdn.bsky.app",
+	"i.pinimg.com", "redd.it", "redditstatic.com", "redditmedia.com", "staticflickr.com",
 	"tumblr.com", "deviantart.net", "wixmp.com", "pximg.net", "artstation.com",
 	"vsco.co", "vsco.com", "vsco.net", "i.imgur.com", "yt3.ggpht.com",
 	"yt3.googleusercontent.com", "vimeocdn.com", "ngfiles.com",
@@ -275,24 +307,19 @@ var profileImageHosts = []string{
 
 func (f ProfilePictureFetcher) downloadProfilePicture(ctx context.Context, candidate string) *ProfilePicture {
 	data := f.getProfileResource(ctx, candidate, MaxProfilePictureSize, profileImageHosts...)
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+	width, height, extension, _, ok := thumbnail.EncodedImageInfo(data)
+	if !ok || width <= 0 || height <= 0 || width > 4096 || height > 4096 {
 		return nil
 	}
-	if cfg.Width > 4096 || cfg.Height > 4096 {
-		return nil
-	}
-	switch format {
-	case "jpeg":
-		format = "jpg"
-	case "png", "gif", "webp":
+	switch extension {
+	case ".avif", ".heic", ".heif":
+		// The shared still-image sniffer validates the BMFF brand and dimensions.
 	default:
-		return nil
+		if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+			return nil
+		}
 	}
-	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
-		return nil
-	}
-	return &ProfilePicture{Data: data, Extension: "." + format}
+	return &ProfilePicture{Data: data, Extension: extension}
 }
 
 func allowedProfileURL(u *url.URL, domains []string) bool {
@@ -301,6 +328,12 @@ func allowedProfileURL(u *url.URL, domains []string) bool {
 	}
 	host := strings.ToLower(u.Hostname())
 	for _, domain := range domains {
+		if domain == "tiktok.com" {
+			if strings.HasSuffix(host, ".tiktok.com") && tiktokMediaSubdomain.MatchString(host) {
+				return true
+			}
+			continue
+		}
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return true
 		}
@@ -313,10 +346,12 @@ func (f ProfilePictureFetcher) getProfileResource(ctx context.Context, rawURL st
 	if err != nil || !allowedProfileURL(req.URL, domains) {
 		return nil
 	}
+	setProfileRequestHeaders(req)
 	client := http.Client{Transport: f.Transport, Timeout: 5 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 4 || !allowedProfileURL(req.URL, domains) {
 			return http.ErrUseLastResponse
 		}
+		setProfileRequestHeaders(req)
 		return nil
 	}}
 	resp, err := client.Do(req)
@@ -332,4 +367,12 @@ func (f ProfilePictureFetcher) getProfileResource(ctx context.Context, rawURL st
 		return nil
 	}
 	return data
+}
+
+func setProfileRequestHeaders(req *http.Request) {
+	req.Header.Set("User-Agent", "Arker/1.0 (+https://archive.hackclub.com)")
+	req.Header.Del("Referer")
+	if allowedProfileURL(req.URL, []string{"pximg.net"}) {
+		req.Header.Set("Referer", "https://www.pixiv.net/")
+	}
 }
