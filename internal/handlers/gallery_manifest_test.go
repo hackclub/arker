@@ -22,11 +22,12 @@ import (
 // into its own struct rather than the handler's so a field rename in the
 // handler shows up here as a failing assertion instead of passing silently.
 type galleryManifestBody struct {
-	SchemaVersion string `json:"schema_version"`
-	ShortID       string `json:"short_id"`
-	CaptureStatus string `json:"capture_status"`
-	MediaCount    int    `json:"media_count"`
-	Media         []struct {
+	ProfilePictureURL string `json:"profile_picture_url"`
+	SchemaVersion     string `json:"schema_version"`
+	ShortID           string `json:"short_id"`
+	CaptureStatus     string `json:"capture_status"`
+	MediaCount        int    `json:"media_count"`
+	Media             []struct {
 		Index           int      `json:"index"`
 		MediaURL        string   `json:"media_url"`
 		Filename        string   `json:"filename"`

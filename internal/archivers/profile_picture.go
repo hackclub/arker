@@ -56,7 +56,12 @@ func (f ProfilePictureFetcher) Capture(ctx context.Context, platform, handle, id
 		}
 	}
 	candidates := append(profilePictureURLs(platform, record), additionalURLs...)
+	seen := make(map[string]bool, len(candidates))
 	for _, candidate := range candidates {
+		if candidate == "" || seen[candidate] {
+			continue
+		}
+		seen[candidate] = true
 		if picture := f.downloadProfilePicture(ctx, candidate); picture != nil {
 			return picture
 		}
@@ -130,6 +135,7 @@ func profilePictureURLs(platform string, record map[string]any) []string {
 // FacebookProfilePictureURLs returns the post owner images from both actor record shapes.
 func FacebookProfilePictureURLs(record map[string]any) []string {
 	var urls []string
+	seen := make(map[string]bool)
 	for _, field := range []string{
 		"short_form_video_context.video_owner.displayPicture.uri",
 		"user.profilePic",
@@ -139,7 +145,11 @@ func FacebookProfilePictureURLs(record map[string]any) []string {
 		"video.owner.displayPicture.uri",
 	} {
 		if picture := profileField(record, field); picture != "" {
-			urls = append(urls, utils.FacebookStripCTP(picture))
+			stripped := utils.FacebookStripCTP(picture)
+			if !seen[stripped] {
+				urls = append(urls, stripped)
+				seen[stripped] = true
+			}
 		}
 	}
 	return urls

@@ -1,7 +1,6 @@
 package archivers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -398,10 +397,7 @@ func (a *YtDlpArchiver) archive(ctx context.Context, url string, logWriter io.Wr
 	var profile *ProfilePicture
 	if !contractOnly {
 		thumb = videoThumbnail(tempBase, outputPath, logWriter)
-		var record map[string]any
-		decoder := json.NewDecoder(bytes.NewReader(rawInfo))
-		decoder.UseNumber()
-		if decoder.Decode(&record) == nil {
+		if record, err := decodeJSONObject(rawInfo); err == nil {
 			handle, id := metadata.Uploader, metadata.UploaderID
 			switch metadata.Platform {
 			case "instagram":

@@ -54,6 +54,11 @@ func storeArchiverResult(t *testing.T, store storage.Storage, db *gorm.DB,
 		storeTestObject(t, store, rawKey, result.RawMetadata.Data)
 		updates["raw_metadata_key"] = rawKey
 	}
+	if result.ProfilePicture != nil {
+		profileKey := keyBase + "-profile" + result.ProfilePicture.Extension
+		storeTestObject(t, store, profileKey, result.ProfilePicture.Data)
+		updates["profile_picture_key"] = profileKey
+	}
 	if result.Source != "" {
 		updates["source"] = result.Source
 	}

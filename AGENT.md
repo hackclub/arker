@@ -77,6 +77,7 @@ When using Amp with `make dev` running in another window:
 │   │   ├── git.go          # Git repository cloning
 │   │   ├── ytdlp.go        # Video downloading via yt-dlp
 │   │   ├── gallery_dl.go   # Photo/carousel downloading via gallery-dl
+│   │   ├── profile_picture.go # Social post author profile picture capture
 │   │   ├── itch.go         # itch.io game archiving
 │   │   ├── pwbundle.go     # Playwright browser/page lifecycle
 │   │   └── utils.go        # Shared browser utilities & page loading
@@ -89,6 +90,7 @@ When using Amp with `make dev` running in another window:
 │   │   ├── itch_serve.go   # itch.io individual file serving
 │   │   ├── gallery_dl_serve.go # gallery-dl ZIP browsing + per-file serving
 │   │   ├── gallery_manifest.go # gallery manifest (status, metadata, card URLs)
+│   │   ├── profile_picture.go # Author profile picture serving (/avatar)
 │   │   ├── thumb.go        # Thumbnail serving + placeholder
 │   │   └── serve.go        # File serving with streaming
 │   ├── models/             # Database models & types
@@ -124,7 +126,7 @@ When using Amp with `make dev` running in another window:
 - **`Archiver`** - Different archiving strategies
   - Method: `Archive(ctx, url, logWriter, db, itemID) (Result, error)`
   - `Result` carries the artifact reader, extension, content type, the Playwright
-    bundle (browser archivers), and an optional derived thumbnail
+    bundle (browser archivers), and optional derived artifacts (`Thumbnail`, `ProfilePicture`)
   - Types: MHTML, Screenshot, Git, yt-dlp, gallery-dl, Itch
 
 ### Performance Features
@@ -299,7 +301,7 @@ Type names are stable identifiers: they appear in stored rows, in permalinks
 
 An archiver returns an `archivers.Result` struct, not a list of values, so a new
 derived artifact does not churn every archiver's signature. `Result.Thumbnail`
-is optional and nil is not an error.
+and `Result.ProfilePicture` are optional and nil is not an error.
 
 ### Thumbnails
 

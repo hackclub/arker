@@ -418,7 +418,11 @@ func TestServeGalleryListIncludesStoredProfilePicture(t *testing.T) {
 			want = "https://archive.test/avatar/7fbf9/gallery-dl"
 		}
 		if body.ProfilePictureURL != want {
-			t.Fatalf("stored = %v: profile URL = %q, want %q", stored, body.ProfilePictureURL, want)
+			t.Fatalf("stored = %v: list profile URL = %q, want %q", stored, body.ProfilePictureURL, want)
+		}
+		manifestRec, manifest := getGalleryManifest(t, router, "7fbf9")
+		if manifestRec.Code != http.StatusOK || manifest.ProfilePictureURL != want {
+			t.Fatalf("stored = %v: manifest status = %d, profile URL = %q, want %q", stored, manifestRec.Code, manifest.ProfilePictureURL, want)
 		}
 	}
 }
