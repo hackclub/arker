@@ -96,7 +96,7 @@ type galleryManifestMedia struct {
 func ServeGalleryManifest(c *gin.Context, store storage.Storage, db *gorm.DB) {
 	shortID := c.Param("shortid")
 
-	item, ok := findGalleryItem(c, db, shortID)
+	item, canonicalShortID, ok := findGalleryItem(c, db, shortID)
 	if !ok {
 		return
 	}
@@ -152,6 +152,9 @@ func ServeGalleryManifest(c *gin.Context, store storage.Storage, db *gorm.DB) {
 		default:
 			mediaEntries = append(mediaEntries, file)
 		}
+	}
+	if avatar := galleryEmbeddedProfilePictureURL(c, canonicalShortID, zipReader, metadata.Avatar); avatar != "" {
+		response.ProfilePictureURL = avatar
 	}
 	if !response.MetadataAvailable {
 		response.MetadataUnavailableReason = "legacy_archive_without_structured_metadata"
@@ -231,19 +234,19 @@ func galleryManifestMusicFor(c *gin.Context, shortID string, stored *archivers.G
 
 // findGalleryItem resolves a capture's gallery item, answering 404 in the same
 // shape as the video manifest when the capture has no gallery media at all.
-func findGalleryItem(c *gin.Context, db *gorm.DB, shortID string) (models.ArchiveItem, bool) {
+func findGalleryItem(c *gin.Context, db *gorm.DB, shortID string) (models.ArchiveItem, string, bool) {
 	capture, err := resolveCaptureForMachineEndpoint(db, shortID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "gallery archive not found"})
-		return models.ArchiveItem{}, false
+		return models.ArchiveItem{}, "", false
 	}
 	var item models.ArchiveItem
 	if err := db.Where("capture_id = ? AND type IN ?", capture.ID, utils.ArchiveTypeMatchValues(utils.ArchiveTypeGalleryDl)).
 		First(&item).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "gallery archive not found"})
-		return models.ArchiveItem{}, false
+		return models.ArchiveItem{}, "", false
 	}
-	return item, true
+	return item, capture.ShortID, true
 }
 
 // sortGalleryMediaEntries puts the cards back in swipe order.

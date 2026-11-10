@@ -159,17 +159,20 @@ acting as a floor.
 
 New social post captures store the author's profile picture when the extractor
 identifies the account and Arker can fetch a supported image. The original
-JPEG, PNG, GIF, WebP, AVIF, or HEIC/HEIF is stored as a separate object for that capture. The
-archive API exposes its absolute URL at
-`social_post.post.author.profile_picture_url`; the video and gallery manifests
-expose the same field at the top level. The archive viewer shows the image
-beside the author name.
+JPEG, PNG, GIF, WebP, AVIF, or HEIC/HEIF is stored for that capture. Apify
+Instagram galleries keep it as `avatar.<ext>` inside the bundle. Other
+captures store it as a separate object.
 
-`GET /avatar/:shortid/:type` and `HEAD /avatar/:shortid/:type` serve the stored
-image publicly, where `type` is `yt-dlp` or `gallery-dl`. If the image is
-unavailable or the capture predates this feature, the field is omitted and
-the image route returns 404. Profile pictures are separate from media cards,
-post previews, and media completeness.
+The archive API exposes the absolute URL at
+`social_post.post.author.profile_picture_url` and `social_post.post.author.avatar_url`.
+Video and gallery manifests expose `profile_picture_url` at the top level.
+The archive viewer shows the image beside the author name.
+
+Separate objects are served by `GET|HEAD /avatar/:shortid/:type`, where
+`type` is `yt-dlp` or `gallery-dl`. Embedded images are served by
+`GET /gallery/:shortid/file/:filename`. Captures without a stored image omit
+the URL. Profile pictures are separate from media cards, post previews, and
+media completeness.
 
 Arker uses author fields from the captured post where available and can look
 up profiles on some platforms. This feature adds no paid scraper runs.

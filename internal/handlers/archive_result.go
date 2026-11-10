@@ -402,12 +402,13 @@ func buildSocialPost(c *gin.Context, store storage.Storage, db *gorm.DB, capture
 	} else {
 		fromArchive = buildGallerySocial(c, store, capture.ShortID, social, result)
 	}
-	if result.Post != nil {
+	if result.Post != nil && (result.Post.Author == nil || result.Post.Author.ProfilePictureURL == "") {
 		if avatarURL := profilePictureURL(c, store, capture.ShortID, social); avatarURL != "" {
 			if result.Post.Author == nil {
 				result.Post.Author = &normalizedAuthor{}
 			}
 			result.Post.Author.ProfilePictureURL = avatarURL
+			result.Post.Author.AvatarURL = avatarURL
 		}
 	}
 
@@ -917,11 +918,6 @@ func buildGallerySocial(c *gin.Context, store storage.Storage, shortID string, i
 			continue
 		}
 		if archivers.GalleryAvatarFilename(f.Name) {
-			// The author's picture belongs to the author, not the post's
-			// media; it is reported on post.author below.
-			if author != nil && meta.Avatar != nil && meta.Avatar.File == f.Name {
-				author.AvatarURL = fullPath(c, fmt.Sprintf("gallery/%s/file/%s", shortID, url.PathEscape(f.Name)))
-			}
 			continue
 		}
 		ct := galleryZipFileContentType(f)
@@ -942,6 +938,13 @@ func buildGallerySocial(c *gin.Context, store storage.Storage, shortID string, i
 			media.AltText = details.AltText
 		}
 		out.Media = append(out.Media, media)
+	}
+	if avatarURL := galleryEmbeddedProfilePictureURL(c, shortID, zipReader, meta.Avatar); avatarURL != "" {
+		if out.Post.Author == nil {
+			out.Post.Author = &normalizedAuthor{}
+		}
+		out.Post.Author.AvatarURL = avatarURL
+		out.Post.Author.ProfilePictureURL = avatarURL
 	}
 	out.Music = galleryManifestMusicFor(c, shortID, meta.Music, audioEntry)
 	bundle := fullPath(c, fmt.Sprintf("archive/%s/%s", shortID, utils.ArchiveTypeGalleryDl))

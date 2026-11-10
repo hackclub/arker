@@ -912,8 +912,38 @@ func TestApiArchiveResultGalleryReportsAuthorAvatarOutsideMedia(t *testing.T) {
 		t.Fatalf("media cards = %d, want 1 (the avatar must not be a card): %#v", len(media), media)
 	}
 	author := social["post"].(map[string]any)["author"].(map[string]any)
-	if avatar, _ := author["avatar_url"].(string); !strings.HasSuffix(avatar, "/gallery/igavatar/file/avatar.jpg") {
-		t.Errorf("author.avatar_url = %q", author["avatar_url"])
+	const picturePath = "/gallery/igavatar/file/avatar.jpg"
+	want := "https://archive.test" + picturePath
+	if author["avatar_url"] != want || author["profile_picture_url"] != want {
+		t.Fatalf("author URLs = %#v, want %q", author, want)
+	}
+
+	router := newGalleryRouter(db, store)
+	var capture models.Capture
+	if err := db.Where("short_id = ?", "igavatar").First(&capture).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.Capture{ShortID: "alias", ArchivedURLID: capture.ArchivedURLID, AliasOfID: &capture.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	manifestRec, manifest := getGalleryManifest(t, router, "alias")
+	if manifestRec.Code != 200 || manifest.ProfilePictureURL != want || len(manifest.Media) != 1 {
+		t.Fatalf("alias manifest = %s", manifestRec.Body.String())
+	}
+	list := httptest.NewRecorder()
+	router.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "https://archive.test/gallery/igavatar/list", nil))
+	var viewer struct {
+		ProfilePictureURL string            `json:"profile_picture_url"`
+		Files             []json.RawMessage `json:"files"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &viewer); err != nil || list.Code != 200 ||
+		viewer.ProfilePictureURL != want || len(viewer.Files) != 1 {
+		t.Fatalf("viewer list = %s (error %v)", list.Body.String(), err)
+	}
+	picture := httptest.NewRecorder()
+	router.ServeHTTP(picture, httptest.NewRequest(http.MethodGet, picturePath, nil))
+	if picture.Code != 200 || picture.Body.String() != "pic" {
+		t.Fatalf("embedded image status = %d, body = %q", picture.Code, picture.Body.String())
 	}
 }
 

@@ -223,7 +223,10 @@ func (c *Client) archiveGallery(ctx context.Context, plan galleryPlan, usage *mo
 	if result.Thumbnail == nil && plan.PosterURL != "" {
 		result.Thumbnail = c.thumbnailFromURL(ctx, plan.PosterURL, logWriter)
 	}
-	result.ProfilePicture = c.profilePictureFetcher(plan.Meta.Extractor).Capture(ctx, plan.Meta.Extractor, plan.Meta.Author, plan.AuthorID, plan.Record, logWriter, plan.ProfilePictureURLs...)
+	// Instagram galleries already capture the picture inside the bundle.
+	if plan.Meta.Extractor != "instagram" {
+		result.ProfilePicture = c.profilePictureFetcher(plan.Meta.Extractor).Capture(ctx, plan.Meta.Extractor, plan.Meta.Author, plan.AuthorID, plan.Record, logWriter, plan.ProfilePictureURLs...)
+	}
 	usage.Success = true
 	usage.Detail = fmt.Sprintf("gallery %d file(s), %d bytes", len(plan.Meta.Files), totalBytes)
 	c.recordUsage(db, usage)

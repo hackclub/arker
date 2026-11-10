@@ -237,6 +237,14 @@ func ServeGalleryList(c *gin.Context, storageInstance storage.Storage, db *gorm.
 		var metadata map[string]interface{}
 		if err := json.Unmarshal(raw, &metadata); err == nil {
 			manifest["metadata"] = metadata
+			var galleryMetadata struct {
+				Avatar *archivers.GalleryAvatar `json:"author_avatar"`
+			}
+			if json.Unmarshal(raw, &galleryMetadata) == nil {
+				if avatar := galleryEmbeddedProfilePictureURL(c, shortID, zipReader, galleryMetadata.Avatar); avatar != "" {
+					manifest["profile_picture_url"] = avatar
+				}
+			}
 		}
 		break
 	}
@@ -279,7 +287,7 @@ func ServeGalleryList(c *gin.Context, storageInstance storage.Storage, db *gorm.
 // It never returns media or Arker's normalized metadata.json.
 func ServeGalleryRawMetadata(c *gin.Context, storageInstance storage.Storage, db *gorm.DB) {
 	shortID := c.Param("shortid")
-	item, ok := findGalleryItem(c, db, shortID)
+	item, _, ok := findGalleryItem(c, db, shortID)
 	if !ok {
 		return
 	}

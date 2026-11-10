@@ -179,10 +179,13 @@ func TestInstagramCarouselArchivesSlidesAndSoundtrack(t *testing.T) {
 	network.serve(stringField(nestedObject(record, "user"), "profile_pic_url"), avatar)
 
 	result, _, _, _ := archive(t, network, "https://www.instagram.com/p/DckIgOqFIr5/?img_index=1", utils.ArchiveTypeGalleryDl)
-	if result.ProfilePicture == nil || !bytes.Equal(result.ProfilePicture.Data, avatar) {
-		t.Fatal("Instagram carousel author image missing from archive result")
+	if result.ProfilePicture != nil {
+		t.Fatal("Instagram carousel duplicated the author image outside the bundle")
 	}
-	meta, _ := assertGalleryResult(t, result, 5)
+	meta, bundle := assertGalleryResult(t, result, 5)
+	if meta.Avatar == nil || !bytes.Equal(zipEntry(t, bundle, meta.Avatar.File), avatar) {
+		t.Fatal("Instagram carousel author image missing from archive bundle")
+	}
 	if meta.Extractor != "instagram" || meta.PostID != "DckIgOqFIr5" {
 		t.Errorf("metadata = %+v", meta)
 	}

@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"archive/zip"
 	"bytes"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"time"
 
@@ -16,6 +18,18 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
+
+func galleryEmbeddedProfilePictureURL(c *gin.Context, shortID string, bundle *zip.Reader, avatar *archivers.GalleryAvatar) string {
+	if avatar == nil || !archivers.GalleryAvatarFilename(avatar.File) {
+		return ""
+	}
+	for _, entry := range bundle.File {
+		if entry.Name == avatar.File {
+			return fullPath(c, fmt.Sprintf("gallery/%s/file/%s", shortID, url.PathEscape(entry.Name)))
+		}
+	}
+	return ""
+}
 
 func profilePictureURL(c *gin.Context, store storage.Storage, shortID string, item *models.ArchiveItem) string {
 	if item.Status != "completed" || !objectRetrievable(store, item.ProfilePictureKey) {

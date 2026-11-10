@@ -30,7 +30,7 @@ func instagramAvatarURL(record map[string]any) string {
 			return u
 		}
 	}
-	return stringField(user, "profile_pic_url")
+	return stringField(user, "profile_pic_url_hd", "profile_pic_url")
 }
 
 // fetchGalleryAvatar stores the author's profile picture next to the slides as

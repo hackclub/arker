@@ -153,7 +153,7 @@ When using Amp with `make dev` running in another window:
   ```
 - `POST /api/v1/archive/find-or-create` - Reuse the latest completed canonical archive, join a matching capture in progress, or queue a new capture
 - `GET /api/v1/past-archives?url=...` - Get past archives for URL
-- `GET /api/v1/archive/:id` - The archive-consumer contract: items, cost, and `social_post` (normalized post, media cards, completeness, provenance). An image post's soundtrack is `social_post.music`, the same object the gallery manifest reports; it is never a media card and never counted by completeness. The publishing account's profile picture, when the capture's record offered one (Apify Instagram galleries), is stored in the bundle as `avatar.<ext>` and reported as `social_post.post.author.avatar_url`; it too is never a media card
+- `GET /api/v1/archive/:id` - The archive-consumer contract: items, cost, and `social_post` (normalized post, media cards, completeness, provenance). An image post's soundtrack is `social_post.music`, the same object the gallery manifest reports; it is never a media card and never counted by completeness. The publishing account's archived profile picture is reported as `social_post.post.author.profile_picture_url` and `social_post.post.author.avatar_url`. Apify Instagram galleries keep it in the bundle as `avatar.<ext>`. It is never a media card
 
 ### Public Access
 - `GET /:shortid` - Archive display page with tabs for each type
@@ -170,7 +170,7 @@ When using Amp with `make dev` running in another window:
 - `GET /video/:shortid/raw` - Sanitized raw yt-dlp/Apify provider record
 - `GET /video/:shortid/subtitle/:name` - One stored caption track (`name` is `<lang>.<format>`, e.g. `en.vtt`); only tracks the archive's own metadata records are servable
 - `GET /video/:shortid/transcript` - Plain-text transcript derived from the best caption track
-- `GET|HEAD /avatar/:shortid/:type` - Archived author profile picture for a completed `yt-dlp` or `gallery-dl` item, when available. The video and gallery manifests expose `profile_picture_url`, and the archive API exposes it at `social_post.post.author.profile_picture_url`.
+- `GET|HEAD /avatar/:shortid/:type` - Archived author profile picture stored as a separate object for a completed `yt-dlp` or `gallery-dl` item. Pictures stored inside a gallery bundle are served via the gallery file endpoint. The video and gallery manifests expose `profile_picture_url`, and the archive API exposes it at `social_post.post.author.profile_picture_url`.
 - `GET|HEAD /thumb/:shortid` - Preview image for a capture (the original social poster/image when available; otherwise a 480x270 JPEG page preview); falls back to an SVG placeholder and queues generation
 - `GET|HEAD /thumb/:shortid/:type` - Preview image for one archive type
 
