@@ -123,12 +123,11 @@ type normalizedPost struct {
 }
 
 type normalizedAuthor struct {
-	ID          string `json:"id,omitempty"`
-	Username    string `json:"username,omitempty"`
-	DisplayName string `json:"display_name,omitempty"`
-	// AvatarURL is the account's profile picture as stored with this
-	// capture, where the capture's record offered one. Absent otherwise.
-	AvatarURL string `json:"avatar_url,omitempty"`
+	ID                string `json:"id,omitempty"`
+	Username          string `json:"username,omitempty"`
+	DisplayName       string `json:"display_name,omitempty"`
+	AvatarURL         string `json:"avatar_url,omitempty"`
+	ProfilePictureURL string `json:"profile_picture_url,omitempty"`
 }
 
 type socialEngagement struct {
@@ -402,6 +401,14 @@ func buildSocialPost(c *gin.Context, store storage.Storage, db *gorm.DB, capture
 		buildVideoSocial(c, store, capture.ShortID, social, result)
 	} else {
 		fromArchive = buildGallerySocial(c, store, capture.ShortID, social, result)
+	}
+	if result.Post != nil {
+		if avatarURL := profilePictureURL(c, store, capture.ShortID, social); avatarURL != "" {
+			if result.Post.Author == nil {
+				result.Post.Author = &normalizedAuthor{}
+			}
+			result.Post.Author.ProfilePictureURL = avatarURL
+		}
 	}
 
 	completeness := socialCompletenessFor(social, fromArchive, len(result.Media))

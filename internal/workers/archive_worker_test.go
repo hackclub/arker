@@ -35,12 +35,13 @@ type videoDataArchiver struct{}
 
 func (videoDataArchiver) Archive(ctx context.Context, url string, logWriter io.Writer, db *gorm.DB, itemID uint) (archivers.Result, error) {
 	return archivers.Result{
-		Data:        bytes.NewReader([]byte("mp4-data")),
-		Extension:   ".mp4",
-		ContentType: "video/mp4",
-		Source:      models.ArchiveSourceNative,
-		Metadata:    &archivers.Sidecar{Data: []byte(`{"schema_version":"1","title":"Fixture video"}`)},
-		RawMetadata: &archivers.Sidecar{Data: []byte(`{"title":"Fixture video","cookie":"[REDACTED]"}`)},
+		Data:           bytes.NewReader([]byte("mp4-data")),
+		Extension:      ".mp4",
+		ContentType:    "video/mp4",
+		Source:         models.ArchiveSourceNative,
+		Metadata:       &archivers.Sidecar{Data: []byte(`{"schema_version":"1","title":"Fixture video"}`)},
+		RawMetadata:    &archivers.Sidecar{Data: []byte(`{"title":"Fixture video","cookie":"[REDACTED]"}`)},
+		ProfilePicture: &archivers.ProfilePicture{Data: []byte("avatar-data"), Extension: ".jpg"},
 	}, nil
 }
 
@@ -168,16 +169,17 @@ func TestProcessArchiveJobStoresVideoMetadataSidecars(t *testing.T) {
 
 	var got models.ArchiveItem
 	db.First(&got, item.ID)
-	if got.Status != "completed" || got.StorageKey == "" || got.MetadataKey == "" || got.RawMetadataKey == "" {
+	if got.Status != "completed" || got.StorageKey == "" || got.MetadataKey == "" || got.RawMetadataKey == "" || got.ProfilePictureKey == "" {
 		t.Fatalf("video item was not finalized with all artifact keys: %+v", got)
 	}
 	if got.Source != models.ArchiveSourceNative {
 		t.Errorf("source = %q, want native", got.Source)
 	}
 	for key, want := range map[string]string{
-		got.StorageKey:     "mp4-data",
-		got.MetadataKey:    `{"schema_version":"1","title":"Fixture video"}`,
-		got.RawMetadataKey: `{"title":"Fixture video","cookie":"[REDACTED]"}`,
+		got.StorageKey:        "mp4-data",
+		got.MetadataKey:       `{"schema_version":"1","title":"Fixture video"}`,
+		got.RawMetadataKey:    `{"title":"Fixture video","cookie":"[REDACTED]"}`,
+		got.ProfilePictureKey: "avatar-data",
 	} {
 		reader, err := store.Reader(key)
 		if err != nil {

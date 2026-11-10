@@ -154,13 +154,14 @@ func (c *Client) archiveVideo(ctx context.Context, plan videoPlan, usage *models
 	}
 
 	return archivers.Result{
-		Data:        reader,
-		Extension:   ".mp4",
-		ContentType: "video/mp4",
-		Thumbnail:   thumb,
-		Source:      models.ArchiveSourceApify,
-		Metadata:    &archivers.Sidecar{Data: metadataJSON},
-		RawMetadata: raw,
+		Data:           reader,
+		Extension:      ".mp4",
+		ContentType:    "video/mp4",
+		Thumbnail:      thumb,
+		ProfilePicture: (archivers.ProfilePictureFetcher{Transport: c.http.Transport}).Capture(ctx, meta.Platform, meta.Uploader, meta.AuthorID, plan.Record, logWriter),
+		Source:         models.ArchiveSourceApify,
+		Metadata:       &archivers.Sidecar{Data: metadataJSON},
+		RawMetadata:    raw,
 		// One post is one video: the muxed MP4 and both sidecars are stored,
 		// so there is no second asset this could have missed.
 		Completeness: archivers.CompletenessComplete,
@@ -219,6 +220,7 @@ func (c *Client) archiveGallery(ctx context.Context, plan galleryPlan, usage *mo
 	if result.Thumbnail == nil && plan.PosterURL != "" {
 		result.Thumbnail = c.thumbnailFromURL(ctx, plan.PosterURL, logWriter)
 	}
+	result.ProfilePicture = (archivers.ProfilePictureFetcher{Transport: c.http.Transport}).Capture(ctx, plan.Meta.Extractor, plan.Meta.Author, "", plan.Record, logWriter)
 	usage.Success = true
 	usage.Detail = fmt.Sprintf("gallery %d file(s), %d bytes", len(plan.Meta.Files), totalBytes)
 	c.recordUsage(db, usage)

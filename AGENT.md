@@ -168,6 +168,7 @@ When using Amp with `make dev` running in another window:
 - `GET /video/:shortid/raw` - Sanitized raw yt-dlp/Apify provider record
 - `GET /video/:shortid/subtitle/:name` - One stored caption track (`name` is `<lang>.<format>`, e.g. `en.vtt`); only tracks the archive's own metadata records are servable
 - `GET /video/:shortid/transcript` - Plain-text transcript derived from the best caption track
+- `GET|HEAD /avatar/:shortid/:type` - Archived author profile picture for a completed `yt-dlp` or `gallery-dl` item, when available. The video and gallery manifests expose `profile_picture_url`, and the archive API exposes it at `social_post.post.author.profile_picture_url`.
 - `GET|HEAD /thumb/:shortid` - Preview image for a capture (the original social poster/image when available; otherwise a 480x270 JPEG page preview); falls back to an SVG placeholder and queues generation
 - `GET|HEAD /thumb/:shortid/:type` - Preview image for one archive type
 

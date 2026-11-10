@@ -1,6 +1,7 @@
 package archivers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -394,8 +395,22 @@ func (a *YtDlpArchiver) archive(ctx context.Context, url string, logWriter io.Wr
 	// Read the poster image before returning: the deferred cleanup sweeps every
 	// sibling temp file except the video, so it is gone the moment we return.
 	var thumb *Thumbnail
+	var profile *ProfilePicture
 	if !contractOnly {
 		thumb = videoThumbnail(tempBase, outputPath, logWriter)
+		var record map[string]any
+		decoder := json.NewDecoder(bytes.NewReader(rawInfo))
+		decoder.UseNumber()
+		if decoder.Decode(&record) == nil {
+			handle, id := metadata.Uploader, metadata.UploaderID
+			switch metadata.Platform {
+			case "instagram":
+				handle = metadata.Channel
+			case "youtube":
+				id = metadata.ChannelID
+			}
+			profile = (ProfilePictureFetcher{UseGalleryDL: true}).Capture(ctx, metadata.Platform, handle, id, record, logWriter)
+		}
 	}
 
 	if downloadVideo {
@@ -405,14 +420,15 @@ func (a *YtDlpArchiver) archive(ctx context.Context, url string, logWriter io.Wr
 	}
 
 	return Result{
-		Data:        data,
-		Extension:   metadata.Media.Extension,
-		ContentType: metadata.Media.ContentType,
-		Thumbnail:   thumb,
-		Source:      "native",
-		Metadata:    &Sidecar{Data: metadataJSON},
-		RawMetadata: &Sidecar{Data: sanitizedRaw},
-		Extras:      extras,
+		Data:           data,
+		Extension:      metadata.Media.Extension,
+		ContentType:    metadata.Media.ContentType,
+		Thumbnail:      thumb,
+		ProfilePicture: profile,
+		Source:         "native",
+		Metadata:       &Sidecar{Data: metadataJSON},
+		RawMetadata:    &Sidecar{Data: sanitizedRaw},
+		Extras:         extras,
 		// A single video is structurally one asset: --no-playlist caps the run
 		// at one, and reaching here means the muxed file and both sidecars
 		// exist. There is nothing else to have missed, so this is the one place

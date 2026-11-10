@@ -236,7 +236,7 @@
 		<div class="code-block">
 			<code>GET https://{{.baseURL}}/video/&lt;short_id&gt;/manifest</code>
 		</div>
-		<p>Returns a machine-readable video/post manifest with <code>capture_status</code>, the playable <code>media_url</code>, provenance, and normalized metadata such as title, caption, author, publication time, engagement, tags, duration, and media format. No API key is required because it describes the same public archive as the viewer.</p>
+		<p>Returns a machine-readable video/post manifest with <code>capture_status</code>, the playable <code>media_url</code>, provenance, and normalized metadata such as title, caption, author, publication time, engagement, tags, duration, and media format. When available, <code>profile_picture_url</code> links to the archived author's image. No API key is required because it describes the same public archive as the viewer.</p>
 		<div class="response">
 			<div class="code-block"><code>{
   "schema_version": "1",
@@ -295,6 +295,7 @@
     }
   ],
   "archive_url": "https://{{.baseURL}}/archive/a1b2c/gallery-dl",
+  "profile_picture_url": "https://{{.baseURL}}/avatar/a1b2c/gallery-dl",
   "metadata_available": true,
   "metadata": {
     "source_url": "https://www.instagram.com/p/example/",
@@ -309,6 +310,12 @@
 }</code></div>
 		</div>
 		<p>An unfinished or failed capture still answers <code>200</code> with its real <code>capture_status</code>, an empty <code>media</code> list, and <code>metadata_unavailable_reason: "capture_not_completed"</code>, so polling can tell it apart from a capture that does not exist (<code>404</code>). A bundle stored before Arker normalized gallery metadata still lists every fetchable card, with <code>metadata: null</code> and <code>metadata_unavailable_reason: "legacy_archive_without_structured_metadata"</code>.</p>
+
+		<h3>Archived Author Profile Picture</h3>
+		<div class="code-block">
+			<code>GET https://{{.baseURL}}/avatar/&lt;short_id&gt;/&lt;type&gt;</code>
+		</div>
+		<p>Serves the author's stored image for a <code>yt-dlp</code> or <code>gallery-dl</code> capture. Both manifests expose <code>profile_picture_url</code> when available. The archive result exposes it at <code>social_post.post.author.profile_picture_url</code>. The route supports <code>HEAD</code> and returns <code>404</code> if no image was stored.</p>
 
 		<h3>Gallery Media File</h3>
 		<div class="code-block">

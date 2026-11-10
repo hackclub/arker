@@ -120,6 +120,8 @@ type ArchiveItem struct {
 	// can replace the old 480x270 derivatives once, resume safely after a
 	// restart, and leave already-correct posters alone.
 	ThumbnailKind string `gorm:"index"` // "" | page_preview | social_original | social_fallback
+
+	ProfilePictureKey string // immutable author image object, when captured
 }
 
 // Archive item source values for ArchiveItem.Source.

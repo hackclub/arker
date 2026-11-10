@@ -2,6 +2,7 @@ package apify
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -125,8 +126,13 @@ func TestInstagramReelArchivesVideoWithMusic(t *testing.T) {
 	video := fakeMP4(4096)
 	network.serve(instagramVideoURL(record), video)
 	network.serve(stringField(record, "thumbnail_url"), fakeJPEG(t))
+	avatar := fakeJPEG(t)
+	network.serve(stringField(nestedObject(record, "user"), "profile_pic_url"), avatar)
 
 	result, _, network, _ := archive(t, network, "https://www.instagram.com/reel/DUp5AL8kxuN/?igsh=abc", utils.ArchiveTypeYtDlp)
+	if result.ProfilePicture == nil || !bytes.Equal(result.ProfilePicture.Data, avatar) {
+		t.Fatal("Instagram author image missing from archive result")
+	}
 	meta := assertVideoResult(t, result, video)
 	if meta.Platform != "instagram" || meta.PostID != "DUp5AL8kxuN" || meta.Uploader == "" {
 		t.Errorf("metadata = %+v", meta)
@@ -168,8 +174,13 @@ func TestInstagramCarouselArchivesSlidesAndSoundtrack(t *testing.T) {
 	audio := instagramAudio(record)
 	mp3 := append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), make([]byte, 64)...)
 	network.serve(audio.URL, mp3)
+	avatar := fakeJPEG(t)
+	network.serve(stringField(nestedObject(record, "user"), "profile_pic_url"), avatar)
 
 	result, _, _, _ := archive(t, network, "https://www.instagram.com/p/DckIgOqFIr5/?img_index=1", utils.ArchiveTypeGalleryDl)
+	if result.ProfilePicture == nil || !bytes.Equal(result.ProfilePicture.Data, avatar) {
+		t.Fatal("Instagram carousel author image missing from archive result")
+	}
 	meta, _ := assertGalleryResult(t, result, 5)
 	if meta.Extractor != "instagram" || meta.PostID != "DckIgOqFIr5" {
 		t.Errorf("metadata = %+v", meta)
@@ -266,8 +277,13 @@ func TestTikTokVideoDownloadsFromTheStore(t *testing.T) {
 	}
 	network.serve(storeURL, video)
 	network.serve(tiktokPosterURL(record), fakeJPEG(t))
+	avatar := fakeJPEG(t)
+	network.serve(stringField(nestedObject(record, "authorMeta"), "originalAvatarUrl"), avatar)
 
 	result, _, network, _ := archive(t, network, "https://www.tiktok.com/@hackclub_latam/video/7653880597500218645", utils.ArchiveTypeYtDlp)
+	if result.ProfilePicture == nil || !bytes.Equal(result.ProfilePicture.Data, avatar) {
+		t.Fatal("TikTok author image missing from archive result")
+	}
 	meta := assertVideoResult(t, result, video)
 	if meta.Platform != "tiktok" || meta.PostID != "7653880597500218645" || meta.Author != "hackclub_latam" || meta.Channel != "Macondo" {
 		t.Errorf("metadata = %+v", meta)
@@ -294,8 +310,13 @@ func TestTikTokSlideshowFallsBackToStoredCopies(t *testing.T) {
 		network.serve(alternates[entry.URL], fakeJPEG(t))
 	}
 	network.serve(tiktokAudio(record).URL, append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), make([]byte, 32)...))
+	avatar := fakeJPEG(t)
+	network.serve(stringField(nestedObject(record, "authorMeta"), "originalAvatarUrl"), avatar)
 
 	result, log, _, _ := archive(t, network, "https://www.tiktok.com/@dct_deepco/photo/7656194593955859720", utils.ArchiveTypeGalleryDl)
+	if result.ProfilePicture == nil || !bytes.Equal(result.ProfilePicture.Data, avatar) {
+		t.Fatal("TikTok slideshow author image missing from archive result")
+	}
 	meta, _ := assertGalleryResult(t, result, 3)
 	if meta.Extractor != "tiktok" || meta.Music == nil || meta.Music.Status != archivers.GalleryMusicStored {
 		t.Errorf("metadata = %+v music = %+v", meta, meta.Music)

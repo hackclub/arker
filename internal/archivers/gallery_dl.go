@@ -282,6 +282,12 @@ func (a *GalleryDLArchiver) Archive(ctx context.Context, url string, logWriter i
 	// cleanupTmp, so once it is running the downloaded files can vanish at any
 	// moment; reading them here is the only safe window.
 	thumb := galleryThumbnail(tmpDir, metadata, logWriter)
+	var record map[string]any
+	if sidecar := sidecars[media[0]]; sidecar != "" {
+		record = readGalleryJSON(filepath.Join(tmpDir, sidecar), io.Discard)
+	}
+	profile := (ProfilePictureFetcher{UseGalleryDL: true}).Capture(ctx, metadata.Extractor, metadata.Author,
+		galleryString(record, "owner_id", "user_id"), record, logWriter)
 
 	// Stream the ZIP so a large carousel never has to sit in memory.
 	pipeReader, pipeWriter := io.Pipe()
@@ -306,11 +312,12 @@ func (a *GalleryDLArchiver) Archive(ctx context.Context, url string, logWriter i
 	}()
 
 	return Result{
-		Data:         pipeReader,
-		Extension:    ".zip",
-		ContentType:  "application/zip",
-		Thumbnail:    thumb,
-		Completeness: completeness.State,
+		Data:           pipeReader,
+		Extension:      ".zip",
+		ContentType:    "application/zip",
+		Thumbnail:      thumb,
+		ProfilePicture: profile,
+		Completeness:   completeness.State,
 	}, nil
 }
 

@@ -155,6 +155,27 @@ override to "be safe": gallery-dl already waits a randomized 6-12 seconds betwee
 Instagram API calls, and that setting replaces the per-site default rather than
 acting as a floor.
 
+### Author Profile Pictures
+
+New social post captures store the author's profile picture when the extractor
+identifies the account and Arker can fetch a supported image. The original
+JPEG, PNG, GIF, or WebP is stored as a separate object for that capture. The
+archive API exposes its absolute URL at
+`social_post.post.author.profile_picture_url`; the video and gallery manifests
+expose the same field at the top level.
+
+`GET /avatar/:shortid/:type` and `HEAD /avatar/:shortid/:type` serve the stored
+image publicly, where `type` is `yt-dlp` or `gallery-dl`. If the image is
+unavailable or the capture predates this feature, the field is omitted and
+the image route returns 404. Profile pictures are separate from media cards,
+post previews, and media completeness.
+
+Arker uses author fields from the captured post where available and can look
+up profiles on some platforms. This feature adds no paid scraper runs.
+Availability depends on the source returning an identifiable author and
+serving their image. For example, Imgur captures only have an author image
+when the post record includes one.
+
 ### Apify Fallback (Instagram, TikTok, YouTube, Facebook, Reddit, X, Pinterest)
 
 The native yt-dlp/gallery-dl flows fail in ways Arker cannot fix from its own

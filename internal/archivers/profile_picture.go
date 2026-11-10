@@ -1,0 +1,335 @@
+package archivers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+
+	"arker/internal/utils"
+	_ "golang.org/x/image/webp"
+	"golang.org/x/net/html"
+)
+
+// MaxProfilePictureSize bounds both acquisition and serving of the original.
+const MaxProfilePictureSize = 5 << 20
+
+type ProfilePicture struct {
+	Data      []byte
+	Extension string
+}
+
+type ProfilePictureFetcher struct {
+	Transport    http.RoundTripper
+	UseGalleryDL bool
+}
+
+// Capture uses the post author's fields from the unsanitized
+// extractor record, since signed CDN URLs may need their original query.
+// Fallback profile lookups use only an account identifier on a known service.
+func (f ProfilePictureFetcher) Capture(ctx context.Context, platform, handle, id string, record map[string]any, logWriter io.Writer) *ProfilePicture {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	candidates := profilePictureURLs(platform, record)
+	for _, candidate := range candidates {
+		if picture := f.downloadProfilePicture(ctx, candidate); picture != nil {
+			return picture
+		}
+	}
+	candidate := f.lookupProfilePictureURL(ctx, platform, handle, id, record)
+	if picture := f.downloadProfilePicture(ctx, candidate); picture != nil {
+		return picture
+	}
+	if len(candidates) > 0 || candidate != "" {
+		fmt.Fprintln(logWriter, "Author profile picture could not be downloaded")
+	}
+	return nil
+}
+
+func profileField(record map[string]any, path string) string {
+	for {
+		key, rest, nested := strings.Cut(path, ".")
+		if !nested {
+			return galleryString(record, key)
+		}
+		record, _ = record[key].(map[string]any)
+		path = rest
+	}
+}
+
+func profilePictureURLs(platform string, record map[string]any) []string {
+	var fields []string
+	switch platform {
+	case "instagram":
+		fields = []string{"user.hd_profile_pic_url_info.url", "user.profile_pic_url_hd", "user.profile_pic_url", "owner.profile_pic_url"}
+	case "tiktok":
+		fields = []string{"author.avatarLarger", "author.avatarMedium", "author.avatarThumb", "authorMeta.originalAvatarUrl", "authorMeta.avatar"}
+	case "twitter", "x":
+		fields = []string{"author.profilePicture", "author.profile_image", "user.profile_image", "user.profile_image_url_https"}
+	case "bluesky":
+		fields = []string{"author.avatar"}
+	case "facebook":
+		fields = []string{"user.profilePic", "owner.profile_picture.uri", "owner.profilePic"}
+	case "pinterest":
+		fields = []string{"pinner.imageUrl", "pinner.image_large_url", "pinner.image_medium_url", "pinner.image_small_url"}
+	case "reddit":
+		fields = []string{"author_icon"}
+	case "deviantart":
+		fields = []string{"author.usericon"}
+	case "pixiv":
+		fields = []string{"user.profile_image_urls.medium"}
+	case "artstation":
+		fields = []string{"user.large_avatar_url", "user.small_avatar_url", "userinfo.large_avatar_url", "userinfo.small_avatar_url"}
+	case "imgur":
+		fields = []string{"album.account.avatar", "account.avatar"}
+	}
+	var urls []string
+	seen := make(map[string]bool)
+	for _, field := range fields {
+		if value := profileField(record, field); value != "" && !seen[value] {
+			urls = append(urls, value)
+			seen[value] = true
+		}
+	}
+	if platform == "flickr" {
+		farm := profileField(record, "owner.iconfarm")
+		server := profileField(record, "owner.iconserver")
+		owner := profileField(record, "owner.nsid")
+		if numericProfileID.MatchString(farm) && numericProfileID.MatchString(server) && server != "0" && flickrProfileID.MatchString(owner) {
+			urls = append(urls, "https://farm"+farm+".staticflickr.com/"+server+"/buddyicons/"+owner+".jpg")
+		}
+	}
+	return urls
+}
+
+var (
+	profileHandle    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
+	profileSubdomain = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
+	numericProfileID = regexp.MustCompile(`^[0-9]{1,24}$`)
+	flickrProfileID  = regexp.MustCompile(`^[0-9]+@N[0-9]+$`)
+	youtubeChannelID = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
+)
+
+func (f ProfilePictureFetcher) lookupProfilePictureURL(ctx context.Context, platform, handle, id string, record map[string]any) string {
+	handle = strings.TrimPrefix(handle, "@")
+	if !profileHandle.MatchString(handle) {
+		handle = ""
+	}
+	switch platform {
+	case "instagram":
+		if numericProfileID.MatchString(id) {
+			return f.galleryProfilePictureURL(ctx, "https://www.instagram.com/id:"+id+"/avatar/")
+		}
+		if handle != "" {
+			return f.galleryProfilePictureURL(ctx, "https://www.instagram.com/"+handle+"/avatar/")
+		}
+	case "tiktok":
+		if handle != "" {
+			return f.galleryProfilePictureURL(ctx, "https://www.tiktok.com/@"+handle+"/avatar")
+		}
+	case "facebook":
+		if numericProfileID.MatchString(id) {
+			return f.galleryProfilePictureURL(ctx, "https://www.facebook.com/"+id+"/avatar")
+		}
+	case "deviantart":
+		if handle = profileField(record, "author.username"); profileHandle.MatchString(handle) {
+			return f.galleryProfilePictureURL(ctx, "https://www.deviantart.com/"+handle+"/avatar")
+		}
+	case "pixiv":
+		if id = profileField(record, "user.id"); numericProfileID.MatchString(id) {
+			return f.galleryProfilePictureURL(ctx, "https://www.pixiv.net/en/users/"+id+"/avatar")
+		}
+	case "vsco":
+		if handle != "" {
+			return f.galleryProfilePictureURL(ctx, "https://vsco.co/"+handle+"/avatar")
+		}
+	case "tumblr":
+		blog := profileField(record, "blog_name")
+		if profileSubdomain.MatchString(blog) {
+			return "https://api.tumblr.com/v2/blog/" + blog + ".tumblr.com/avatar/512"
+		}
+	case "reddit":
+		if handle != "" {
+			data := f.getProfileResource(ctx, "https://www.reddit.com/user/"+handle+"/about.json", 1<<20, "www.reddit.com")
+			var response struct {
+				Data struct {
+					Icon string `json:"icon_img"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(data, &response) == nil {
+				return html.UnescapeString(response.Data.Icon)
+			}
+		}
+	case "youtube":
+		if youtubeChannelID.MatchString(id) {
+			avatar := f.profileOpenGraphImage(ctx, "https://www.youtube.com/channel/"+id, "www.youtube.com")
+			return matchingProfileImage(avatar, "", "yt3.ggpht.com", "yt3.googleusercontent.com")
+		}
+	case "vimeo":
+		if profileHandle.MatchString(id) {
+			avatar := f.profileOpenGraphImage(ctx, "https://vimeo.com/"+id, "vimeo.com")
+			return matchingProfileImage(avatar, "/portrait/", "i.vimeocdn.com")
+		}
+	case "newgrounds":
+		if profileSubdomain.MatchString(handle) {
+			host := handle + ".newgrounds.com"
+			data := f.getProfileResource(ctx, "https://"+host+"/", 2<<20, host)
+			z := html.NewTokenizer(bytes.NewReader(data))
+			for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
+				if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
+					continue
+				}
+				token := z.Token()
+				if token.Data != "image" {
+					continue
+				}
+				for _, attr := range token.Attr {
+					if attr.Key == "href" || attr.Key == "xlink:href" {
+						if avatar := matchingProfileImage(attr.Val, "/profile/", "uimg.ngfiles.com"); avatar != "" {
+							return avatar
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func matchingProfileImage(rawURL, pathPrefix string, domains ...string) string {
+	u, err := url.Parse(rawURL)
+	if err == nil && allowedProfileURL(u, domains) && strings.HasPrefix(u.Path, pathPrefix) {
+		return rawURL
+	}
+	return ""
+}
+
+func (f ProfilePictureFetcher) galleryProfilePictureURL(ctx context.Context, profile string) string {
+	if !f.UseGalleryDL {
+		return ""
+	}
+	cookieArgs, cleanup, err := utils.MediaCookieArgsForRun()
+	if err == nil {
+		defer cleanup()
+	}
+	args := []string{"--config-ignore", "--get-urls", "--range", "1", "--retries", "0", "-o", "cookies-update=false"}
+	args = append(args, cookieArgs...)
+	args = append(args, utils.MediaProxyArgs()...)
+	args = append(args, utils.GalleryDlUserAgentArgs()...)
+	// Keep signed URLs and extractor diagnostics out of the archive log.
+	output, err := exec.CommandContext(ctx, "gallery-dl", append(args, profile)...).Output()
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
+	return first
+}
+
+func (f ProfilePictureFetcher) profileOpenGraphImage(ctx context.Context, profile string, hosts ...string) string {
+	data := f.getProfileResource(ctx, profile, 2<<20, hosts...)
+	z := html.NewTokenizer(bytes.NewReader(data))
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return ""
+		case html.StartTagToken, html.SelfClosingTagToken:
+			token := z.Token()
+			if token.Data != "meta" {
+				continue
+			}
+			var property, content string
+			for _, attr := range token.Attr {
+				switch attr.Key {
+				case "property":
+					property = attr.Val
+				case "content":
+					content = attr.Val
+				}
+			}
+			if property == "og:image" && content != "" {
+				return content
+			}
+		}
+	}
+}
+
+var profileImageHosts = []string{
+	"cdninstagram.com", "fbcdn.net", "tiktokcdn.com", "tiktokcdn-us.com",
+	"tiktokcdn-eu.com", "tiktokv.com", "ibytedtos.com", "pbs.twimg.com", "cdn.bsky.app",
+	"i.pinimg.com", "redd.it", "redditstatic.com", "staticflickr.com",
+	"tumblr.com", "deviantart.net", "wixmp.com", "pximg.net", "artstation.com",
+	"vsco.co", "vsco.com", "vsco.net", "i.imgur.com", "yt3.ggpht.com",
+	"yt3.googleusercontent.com", "vimeocdn.com", "ngfiles.com",
+}
+
+func (f ProfilePictureFetcher) downloadProfilePicture(ctx context.Context, candidate string) *ProfilePicture {
+	data := f.getProfileResource(ctx, candidate, MaxProfilePictureSize, profileImageHosts...)
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil
+	}
+	if cfg.Width > 4096 || cfg.Height > 4096 {
+		return nil
+	}
+	switch format {
+	case "jpeg":
+		format = "jpg"
+	case "png", "gif", "webp":
+	default:
+		return nil
+	}
+	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+		return nil
+	}
+	return &ProfilePicture{Data: data, Extension: "." + format}
+}
+
+func allowedProfileURL(u *url.URL, domains []string) bool {
+	if u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, domain := range domains {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f ProfilePictureFetcher) getProfileResource(ctx context.Context, rawURL string, limit int64, domains ...string) []byte {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil || !allowedProfileURL(req.URL, domains) {
+		return nil
+	}
+	client := http.Client{Transport: f.Transport, Timeout: 5 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 4 || !allowedProfileURL(req.URL, domains) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.ContentLength > limit {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil
+	}
+	return data
+}

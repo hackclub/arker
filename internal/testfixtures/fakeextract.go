@@ -3,10 +3,12 @@ package testfixtures
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,6 +123,9 @@ type GalleryDlFake struct {
 // test and returns the directory holding it.
 func InstallFakeYtDlp(t *testing.T, cfg YtDlpFake) string {
 	t.Helper()
+	blockExtractorHTTP(t)
+	// Video archiving can call gallery-dl for the author's profile picture.
+	installScript(t, "gallery-dl", "#!/bin/sh\nexit 1\n")
 
 	stage := t.TempDir()
 	outDir := filepath.Join(stage, "out")
@@ -198,6 +203,7 @@ func InstallFakeYtDlp(t *testing.T, cfg YtDlpFake) string {
 // the test and returns the directory holding it.
 func InstallFakeGalleryDl(t *testing.T, cfg GalleryDlFake) string {
 	t.Helper()
+	blockExtractorHTTP(t)
 
 	stage := t.TempDir()
 	outDir := filepath.Join(stage, "out")
@@ -234,6 +240,20 @@ func InstallFakeGalleryDl(t *testing.T, cfg GalleryDlFake) string {
 	}
 
 	return installScript(t, "gallery-dl", fmt.Sprintf(galleryDlScript, stage))
+}
+
+type offlineExtractorTransport struct{}
+
+func (offlineExtractorTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("external HTTP is disabled in extractor fixtures")
+}
+
+// The fixture installers already use t.Setenv and run sequentially. Keep
+// in-process extractor requests offline too, restoring the transport after.
+func blockExtractorHTTP(t *testing.T) {
+	transport := http.DefaultTransport
+	http.DefaultTransport = offlineExtractorTransport{}
+	t.Cleanup(func() { http.DefaultTransport = transport })
 }
 
 // installScript writes an executable script named after the tool into a fresh

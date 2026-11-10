@@ -20,6 +20,7 @@ import (
 const maxVideoMetadataSize = 32 * 1024 * 1024
 
 type videoManifestResponse struct {
+	ProfilePictureURL         string          `json:"profile_picture_url,omitempty"`
 	SchemaVersion             string          `json:"schema_version"`
 	ShortID                   string          `json:"short_id"`
 	CaptureStatus             string          `json:"capture_status"`
@@ -54,6 +55,7 @@ func ServeVideoManifest(c *gin.Context, store storage.Storage, db *gorm.DB) {
 		MetadataAvailable: false,
 		Metadata:          json.RawMessage("null"),
 		Provenance:        item.Source,
+		ProfilePictureURL: profilePictureURL(c, store, shortID, &item),
 	}
 	if item.Status == "completed" && item.StorageKey != "" {
 		mediaURL := fmt.Sprintf("/archive/%s/%s", shortID, utils.ArchiveTypeYtDlp)

@@ -186,7 +186,9 @@ func TestRepeatVideoCaptureInheritsSidecarsWhenRefreshFails(t *testing.T) {
 	store := storage.NewMemoryStorage()
 	url := "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
-	prior := seedPriorVideoCapture(t, db, store, url, "old02", nil)
+	prior := seedPriorVideoCapture(t, db, store, url, "old02", func(item *models.ArchiveItem) {
+		item.ProfilePictureKey = "old02/profile.jpg"
+	})
 	item := newPendingVideoItem(t, db, url, "new02")
 
 	arch := &refreshTrackingArchiver{refreshErr: errors.New("video unavailable")}
@@ -204,7 +206,7 @@ func TestRepeatVideoCaptureInheritsSidecarsWhenRefreshFails(t *testing.T) {
 	if got.Status != "completed" || got.StorageKey != prior.StorageKey {
 		t.Fatalf("item not completed from stored media: %+v", got)
 	}
-	if got.MetadataKey != prior.MetadataKey || got.RawMetadataKey != prior.RawMetadataKey {
+	if got.MetadataKey != prior.MetadataKey || got.RawMetadataKey != prior.RawMetadataKey || got.ProfilePictureKey != prior.ProfilePictureKey {
 		t.Errorf("sidecars not inherited: %+v", got)
 	}
 }

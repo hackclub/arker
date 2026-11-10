@@ -279,6 +279,14 @@ func ensureThumbnailKindSchema(db *gorm.DB) error {
 	return nil
 }
 
+// Use explicit DDL for legacy PostgreSQL tables, as with thumbnail_kind.
+func ensureProfilePictureSchema(db *gorm.DB) error {
+	if db.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return db.Exec(`ALTER TABLE archive_items ADD COLUMN IF NOT EXISTS profile_picture_key text`).Error
+}
+
 // ensureApifyCostSchema is explicit because AutoMigrate cannot alter existing
 // production tables with the current GORM/pgx pairing (see above).
 func ensureApifyCostSchema(db *gorm.DB) error {
@@ -481,6 +489,9 @@ func main() {
 	}
 	if err := ensureThumbnailKindSchema(db); err != nil {
 		slog.Error("Thumbnail kind schema configuration failed", "error", err)
+	}
+	if err := ensureProfilePictureSchema(db); err != nil {
+		slog.Error("Profile picture schema configuration failed", "error", err)
 	}
 	if err := utils.ConfigureArchiveItemLogSchema(db); err != nil {
 		slog.Error("Archive log schema configuration failed", "error", err)
@@ -889,6 +900,10 @@ func main() {
 	r.GET("/video/:shortid/raw", func(c *gin.Context) { handlers.ServeVideoRawMetadata(c, storageInstance, db) })
 	r.GET("/video/:shortid/transcript", func(c *gin.Context) { handlers.ServeVideoTranscript(c, storageInstance, db) })
 	r.GET("/video/:shortid/subtitle/:name", func(c *gin.Context) { handlers.ServeVideoSubtitle(c, storageInstance, db) })
+
+	profilePictureHandler := func(c *gin.Context) { handlers.ServeProfilePicture(c, storageInstance, db) }
+	r.GET("/avatar/:shortid/:type", profilePictureHandler)
+	r.HEAD("/avatar/:shortid/:type", profilePictureHandler)
 
 	// Thumbnail routes - MUST come before /:shortid/:type catch-all.
 	// HEAD is registered alongside GET, matching /archive/:shortid/:type:

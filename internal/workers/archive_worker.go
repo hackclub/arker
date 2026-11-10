@@ -301,12 +301,13 @@ func saveArchiveResult(ctx context.Context, result archivers.Result, keyBase str
 	}
 
 	updates := map[string]interface{}{
-		"status":           "completed",
-		"storage_key":      key,
-		"extension":        result.Extension,
-		"file_size":        fileSize,
-		"metadata_key":     metadataKey,
-		"raw_metadata_key": rawMetadataKey,
+		"status":              "completed",
+		"storage_key":         key,
+		"extension":           result.Extension,
+		"file_size":           fileSize,
+		"metadata_key":        metadataKey,
+		"raw_metadata_key":    rawMetadataKey,
+		"profile_picture_key": storeProfilePicture(result.ProfilePicture, keyBase, store),
 	}
 	if result.Source != "" {
 		updates["source"] = result.Source
@@ -414,6 +415,18 @@ func writeExtraArtifact(store storage.Storage, key string, data []byte) error {
 		writeErr = closeErr
 	}
 	return writeErr
+}
+
+func storeProfilePicture(picture *archivers.ProfilePicture, keyBase string, store storage.Storage) string {
+	if picture == nil {
+		return ""
+	}
+	key := keyBase + "-profile" + picture.Extension
+	if err := writeExtraArtifact(store, key, picture.Data); err != nil {
+		slog.Warn("Failed to store author profile picture", "key", key, "error", err)
+		return ""
+	}
+	return key
 }
 
 func writeJSONSidecar(store storage.Storage, key string, data []byte) error {

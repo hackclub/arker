@@ -179,12 +179,13 @@ func saveRefreshedArchiveResult(ctx context.Context, result archivers.Result, ke
 	}
 
 	updates := map[string]interface{}{
-		"status":           "completed",
-		"storage_key":      prior.StorageKey,
-		"extension":        prior.Extension,
-		"file_size":        prior.FileSize,
-		"metadata_key":     metadataKey,
-		"raw_metadata_key": rawMetadataKey,
+		"status":              "completed",
+		"storage_key":         prior.StorageKey,
+		"extension":           prior.Extension,
+		"file_size":           prior.FileSize,
+		"metadata_key":        metadataKey,
+		"raw_metadata_key":    rawMetadataKey,
+		"profile_picture_key": storeProfilePicture(result.ProfilePicture, keyBase, store),
 	}
 	// Source describes the provenance of the stored bytes, which are the
 	// earlier capture's; the refreshed sidecars do not change that.
@@ -202,12 +203,13 @@ func saveRefreshedArchiveResult(ctx context.Context, result archivers.Result, ke
 // when a metadata refresh failed and the earlier sidecars are all we have.
 func completeVideoItemFromPrior(db *gorm.DB, item, prior *models.ArchiveItem) error {
 	updates := map[string]interface{}{
-		"status":           "completed",
-		"storage_key":      prior.StorageKey,
-		"extension":        prior.Extension,
-		"file_size":        prior.FileSize,
-		"metadata_key":     prior.MetadataKey,
-		"raw_metadata_key": prior.RawMetadataKey,
+		"status":              "completed",
+		"storage_key":         prior.StorageKey,
+		"extension":           prior.Extension,
+		"file_size":           prior.FileSize,
+		"metadata_key":        prior.MetadataKey,
+		"raw_metadata_key":    prior.RawMetadataKey,
+		"profile_picture_key": prior.ProfilePictureKey,
 	}
 	if prior.Source != "" {
 		updates["source"] = prior.Source

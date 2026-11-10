@@ -31,6 +31,7 @@ const maxGalleryManifestMetadataSize = 4 * 1024 * 1024
 // media_url becomes an ordered media list. Every URL is absolute and complete:
 // a consumer must never have to build a path out of the capture tool's name.
 type galleryManifestResponse struct {
+	ProfilePictureURL         string                 `json:"profile_picture_url,omitempty"`
 	SchemaVersion             string                 `json:"schema_version"`
 	ShortID                   string                 `json:"short_id"`
 	CaptureStatus             string                 `json:"capture_status"`
@@ -105,9 +106,10 @@ func ServeGalleryManifest(c *gin.Context, store storage.Storage, db *gorm.DB) {
 		ShortID:       shortID,
 		CaptureStatus: item.Status,
 		// Never null: consumers iterate this unconditionally.
-		Media:      []galleryManifestMedia{},
-		Metadata:   json.RawMessage("null"),
-		Provenance: item.Source,
+		Media:             []galleryManifestMedia{},
+		Metadata:          json.RawMessage("null"),
+		Provenance:        item.Source,
+		ProfilePictureURL: profilePictureURL(c, store, shortID, &item),
 	}
 
 	if item.Status != "completed" || item.StorageKey == "" {
