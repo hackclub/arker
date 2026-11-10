@@ -67,9 +67,10 @@ type Config struct {
 
 // Client talks to the Apify REST API.
 type Client struct {
-	cfg                   Config
-	http                  *http.Client
-	facebookProfileLookup bool // resolve an owner avatar with gallery-dl when the actor omits it
+	cfg                     Config
+	http                    *http.Client
+	profilePictureTransport http.RoundTripper
+	facebookProfileLookup   bool // resolve an owner avatar with gallery-dl when the actor omits it
 	// pollInterval is how long to sleep between run status polls when the
 	// API returns before the run finishes; shortened in tests.
 	pollInterval time.Duration

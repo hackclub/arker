@@ -102,7 +102,7 @@ func (c *Client) buildGalleryArchive(ctx context.Context, entries []mediaEntry, 
 	totalBytes += fetchGalleryAudio(ctx, tmpDir, audio, meta, fetch, logWriter)
 	// The author's picture likewise travels with the post without being
 	// one of its slides.
-	totalBytes += fetchGalleryAvatar(ctx, tmpDir, avatarURL, meta, fetch, logWriter)
+	totalBytes += c.fetchGalleryAvatar(ctx, tmpDir, avatarURL, meta, logWriter)
 
 	fmt.Fprintf(logWriter, "Downloaded %d of %d media file(s), %d bytes total\n", len(meta.Files), expected, totalBytes)
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -147,11 +148,47 @@ func isLocalhost(hostname string) bool {
 	return false
 }
 
+// IsPublicIP reports whether an address can be used for direct public egress.
+func IsPublicIP(ip net.IP) bool {
+	if !ip.IsGlobalUnicast() || isPrivateIP(ip) {
+		return false
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	addr = addr.Unmap()
+	if addr.Is6() && !publicIPv6Prefix.Contains(addr) {
+		return false
+	}
+	for _, prefix := range nonPublicEgressPrefixes {
+		if prefix.Contains(addr) {
+			return false
+		}
+	}
+	return true
+}
+
+var publicIPv6Prefix = netip.MustParsePrefix("2000::/3")
+
+var nonPublicEgressPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+}
+
 // isPrivateIP checks if an IP address is in a private/internal range
 func isPrivateIP(ip net.IP) bool {
 	// IPv4 private ranges
 	privateRanges := []string{
+		"0.0.0.0/8",      // This network
 		"10.0.0.0/8",     // RFC1918
+		"100.64.0.0/10",  // Shared address space
 		"172.16.0.0/12",  // RFC1918
 		"192.168.0.0/16", // RFC1918
 		"127.0.0.0/8",    // Loopback
@@ -162,6 +199,7 @@ func isPrivateIP(ip net.IP) bool {
 
 	// IPv6 private ranges
 	ipv6PrivateRanges := []string{
+		"::/128",    // Unspecified
 		"::1/128",   // Loopback
 		"fe80::/10", // Link-local
 		"fc00::/7",  // Unique local

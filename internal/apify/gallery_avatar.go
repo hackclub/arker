@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
-	"strings"
 
 	"arker/internal/archivers"
 )
@@ -37,35 +37,22 @@ func instagramAvatarURL(record map[string]any) string {
 // avatar.<ext> and fills in meta.Avatar. Like the soundtrack, a picture that
 // will not download is left out rather than failing the post: the slides are
 // the post, and completeness is a claim about slides.
-func fetchGalleryAvatar(ctx context.Context, dir, avatarURL string, meta *archivers.GalleryMetadata, fetch mediaFetcher, logWriter io.Writer) int64 {
+func (c *Client) fetchGalleryAvatar(ctx context.Context, dir, avatarURL string, meta *archivers.GalleryMetadata, logWriter io.Writer) int64 {
 	if avatarURL == "" {
 		return 0
 	}
-	entry := mediaEntry{URL: avatarURL, Type: "Photo"}
-	name := "avatar" + entry.extension()
+	picture := c.profilePictureFetcher("").Capture(ctx, "", "", "", nil, logWriter, avatarURL)
+	if picture == nil {
+		return 0
+	}
+	name := "avatar" + picture.Extension
 	path := filepath.Join(dir, name)
-	fmt.Fprintf(logWriter, "Downloading %s (author's profile picture)...\n", name)
-	size, err := fetch(ctx, entry, path)
-	if err == nil {
-		err = rejectHTMLDocument(path)
-	}
-	if err != nil {
+	if err := os.WriteFile(path, picture.Data, 0o600); err != nil {
 		removeFile(path)
-		fmt.Fprintf(logWriter, "Author avatar: download failed (%v); left out\n", err)
+		fmt.Fprintln(logWriter, "Author avatar could not be written into the bundle")
 		return 0
 	}
-	canonicalName, contentType, err := canonicalizeDownloadedGalleryMedia(dir, name, logWriter)
-	if err != nil || !strings.HasPrefix(contentType, "image/") {
-		// Only an image is a profile picture; do not store an unknown blob
-		// under that name.
-		if canonicalName != "" {
-			removeFile(filepath.Join(dir, canonicalName))
-		}
-		removeFile(path)
-		fmt.Fprintf(logWriter, "Author avatar: download was %q, not an image; left out\n", contentType)
-		return 0
-	}
-	meta.Avatar = &archivers.GalleryAvatar{File: canonicalName, ContentType: contentType, Size: size}
-	fmt.Fprintf(logWriter, "Author avatar: stored as %s, %d bytes\n", canonicalName, size)
+	size := int64(len(picture.Data))
+	meta.Avatar = &archivers.GalleryAvatar{File: name, ContentType: picture.ContentType, Size: size}
 	return size
 }

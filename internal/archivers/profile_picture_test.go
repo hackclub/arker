@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,70 @@ type profileTestTransport func(*http.Request) (*http.Response, error)
 
 func (f profileTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestProfileDialRejectsNonPublicDNSAnswers(t *testing.T) {
+	for _, address := range []string{
+		"127.0.0.1", "169.254.169.254", "10.1.2.3", "172.16.1.1", "192.168.1.1",
+		"100.64.0.1", "224.0.0.1", "0.0.0.0", "::", "::1", "::ffff:127.0.0.1",
+		"fe80::1", "fd00::1", "ff02::1", "64:ff9b::a00:1",
+	} {
+		t.Run(address, func(t *testing.T) {
+			dial := publicProfileDialContext(func(_ context.Context, host string) ([]net.IPAddr, error) {
+				if host != "cdn.bsky.app" {
+					t.Fatalf("resolved unexpected host %s", host)
+				}
+				return []net.IPAddr{{IP: net.ParseIP(address)}}, nil
+			}, func(context.Context, string, string) (net.Conn, error) {
+				t.Fatal("dial attempted for a non-public destination")
+				return nil, nil
+			})
+			if _, err := dial(context.Background(), "tcp", "cdn.bsky.app:443"); err == nil {
+				t.Fatal("non-public destination accepted")
+			}
+		})
+	}
+}
+
+func TestProfileRedirectRejectsNonPublicDNSAnswer(t *testing.T) {
+	const source = "https://cdn.bsky.app/avatar"
+	const target = "https://pbs.twimg.com/profile_images/author.jpg"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target, http.StatusFound)
+	}))
+	defer server.Close()
+
+	for _, address := range []string{"127.0.0.1", "169.254.169.254"} {
+		t.Run(address, func(t *testing.T) {
+			resolved := make(chan string, 2)
+			transport := server.Client().Transport.(*http.Transport).Clone()
+			defer transport.CloseIdleConnections()
+			transport.TLSClientConfig.ServerName = server.Certificate().DNSNames[0]
+			transport.DialContext = publicProfileDialContext(func(_ context.Context, host string) ([]net.IPAddr, error) {
+				resolved <- host
+				if host == "pbs.twimg.com" {
+					return []net.IPAddr{{IP: net.ParseIP(address)}}, nil
+				}
+				// Exercise a mixed DNS response and verify that only the
+				// checked public address is passed to the underlying dialer.
+				return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}, {IP: net.ParseIP("1.1.1.1")}}, nil
+			}, func(ctx context.Context, network, destination string) (net.Conn, error) {
+				if destination != "1.1.1.1:443" {
+					t.Errorf("unexpected dial destination %q", destination)
+					return nil, io.ErrUnexpectedEOF
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+			})
+			fetcher := ProfilePictureFetcher{Transport: transport}
+			if picture := fetcher.downloadProfilePicture(context.Background(), source); picture != nil {
+				t.Fatal("profile picture request accepted non-public redirect")
+			}
+			close(resolved)
+			if first, second := <-resolved, <-resolved; first != "cdn.bsky.app" || second != "pbs.twimg.com" {
+				t.Fatalf("resolved %q then %q, want the source and redirect hosts", first, second)
+			}
+		})
+	}
+}
+
 func TestNativeInstagramVideoCapturesAuthorProfilePicture(t *testing.T) {
 	testfixtures.InstallFakeYtDlp(t, testfixtures.YtDlpFake{Fixture: "instagram_reel"})
 	const avatarURL = "https://scontent.example.cdninstagram.com/author.jpg?oh=signed"
@@ -29,16 +94,14 @@ func TestNativeInstagramVideoCapturesAuthorProfilePicture(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	avatar := testfixtures.PlaceholderJPEG(t, 16, 16)
-	priorTransport := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = priorTransport })
-	http.DefaultTransport = profileTestTransport(func(req *http.Request) (*http.Response, error) {
+	transport := profileTestTransport(func(req *http.Request) (*http.Response, error) {
 		if req.URL.String() != avatarURL || req.Header.Get("Cookie") != "" || req.Header.Get("Authorization") != "" {
 			t.Fatalf("unexpected avatar request: %s", req.URL)
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(avatar))}, nil
 	})
 	var log strings.Builder
-	result, err := (&YtDlpArchiver{}).Archive(context.Background(), "https://www.instagram.com/reel/DbktPO1Eopi/", &log, nil, 1)
+	result, err := (&YtDlpArchiver{profilePictureTransport: transport}).Archive(context.Background(), "https://www.instagram.com/reel/DbktPO1Eopi/", &log, nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

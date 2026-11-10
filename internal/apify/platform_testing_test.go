@@ -321,9 +321,10 @@ func httpResponse(req *http.Request, status int, body []byte) *http.Response {
 func newTestClient(t *testing.T, network *fakeNetwork) (*Client, *gorm.DB) {
 	t.Helper()
 	client := &Client{
-		cfg:          Config{Token: "test-token", RunTimeout: 30 * time.Second, MaxRunCostUSD: 0.50},
-		http:         &http.Client{Transport: network},
-		pollInterval: time.Millisecond,
+		cfg:                     Config{Token: "test-token", RunTimeout: 30 * time.Second, MaxRunCostUSD: 0.50},
+		http:                    &http.Client{Transport: network},
+		profilePictureTransport: network,
+		pollInterval:            time.Millisecond,
 		// No real DNS in the offline suite: every delivery host is
 		// dual-stack unless a test says otherwise.
 		resolveHost: func(_ context.Context, host string) ([]net.IP, error) {

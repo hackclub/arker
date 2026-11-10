@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,7 +43,9 @@ func (r *tempVideoReader) Close() error {
 // and other platforms via yt-dlp. It handles video only; a URL whose media is
 // photos (or a mixed photo/video carousel) belongs to GalleryDLArchiver, which
 // yt-dlp rejects with "There is no video in this post".
-type YtDlpArchiver struct{}
+type YtDlpArchiver struct {
+	profilePictureTransport http.RoundTripper
+}
 
 func (a *YtDlpArchiver) Archive(ctx context.Context, url string, logWriter io.Writer, db *gorm.DB, itemID uint) (Result, error) {
 	return a.archive(ctx, url, logWriter, true, VideoMedia{}, false)
@@ -405,7 +408,7 @@ func (a *YtDlpArchiver) archive(ctx context.Context, url string, logWriter io.Wr
 			case "youtube":
 				id = metadata.ChannelID
 			}
-			profile = (ProfilePictureFetcher{UseGalleryDL: true, UseMediaProxy: true}).Capture(ctx, metadata.Platform, handle, id, record, logWriter)
+			profile = (ProfilePictureFetcher{Transport: a.profilePictureTransport, UseGalleryDL: true, UseMediaProxy: true}).Capture(ctx, metadata.Platform, handle, id, record, logWriter)
 		}
 	}
 

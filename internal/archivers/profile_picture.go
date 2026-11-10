@@ -4,17 +4,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"arker/internal/thumbnail"
@@ -27,11 +31,14 @@ import (
 const MaxProfilePictureSize = 5 << 20
 
 type ProfilePicture struct {
-	Data      []byte
-	Extension string
+	Data        []byte
+	Extension   string
+	ContentType string
 }
 
 type ProfilePictureFetcher struct {
+	// Transport is a test override. Production uses direct egress or the
+	// configured media proxy.
 	Transport     http.RoundTripper
 	UseGalleryDL  bool
 	UseMediaProxy bool
@@ -50,6 +57,8 @@ func (f ProfilePictureFetcher) Capture(ctx context.Context, platform, handle, id
 				fmt.Fprintln(logWriter, "Author profile picture skipped because the media proxy URL is invalid")
 				return nil
 			}
+			// The configured proxy owns destination resolution and egress.
+			// Requests still enforce the URL allowlist at every hop.
 			transport := &http.Transport{Proxy: http.ProxyURL(proxy), ForceAttemptHTTP2: true}
 			defer transport.CloseIdleConnections()
 			f.Transport = transport
@@ -269,8 +278,19 @@ func (f ProfilePictureFetcher) galleryProfilePictureURL(ctx context.Context, pro
 	args = append(args, cookieArgs...)
 	args = append(args, utils.MediaProxyArgs()...)
 	args = append(args, utils.GalleryDlUserAgentArgs()...)
-	// Keep signed URLs and extractor diagnostics out of the archive log.
-	output, err := exec.CommandContext(ctx, "gallery-dl", append(args, profile)...).Output()
+	// The caller builds a fixed platform profile URL from a validated account
+	// identifier. Use the same gallery-dl execution and proxy configuration
+	// as media captures, and keep extractor output out of the archive log.
+	cmd := exec.CommandContext(ctx, "gallery-dl", append(args, profile)...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+	output, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
@@ -317,7 +337,7 @@ var profileImageHosts = []string{
 
 func (f ProfilePictureFetcher) downloadProfilePicture(ctx context.Context, candidate string) *ProfilePicture {
 	data := f.getProfileResource(ctx, candidate, MaxProfilePictureSize, profileImageHosts...)
-	width, height, extension, _, ok := thumbnail.EncodedImageInfo(data)
+	width, height, extension, contentType, ok := thumbnail.EncodedImageInfo(data)
 	if !ok || width <= 0 || height <= 0 || width > 4096 || height > 4096 {
 		return nil
 	}
@@ -329,7 +349,7 @@ func (f ProfilePictureFetcher) downloadProfilePicture(ctx context.Context, candi
 			return nil
 		}
 	}
-	return &ProfilePicture{Data: data, Extension: extension}
+	return &ProfilePicture{Data: data, Extension: extension, ContentType: contentType}
 }
 
 func allowedProfileURL(u *url.URL, domains []string) bool {
@@ -356,8 +376,22 @@ func (f ProfilePictureFetcher) getProfileResource(ctx context.Context, rawURL st
 	if err != nil || !allowedProfileURL(req.URL, domains) {
 		return nil
 	}
+	transport := f.Transport
+	if transport == nil {
+		base, ok := http.DefaultTransport.(*http.Transport)
+		if !ok {
+			return nil // A custom default transport cannot enforce the direct dial policy.
+		}
+		direct := base.Clone()
+		defer direct.CloseIdleConnections()
+		dialer := &net.Dialer{Timeout: 2 * time.Second}
+		direct.Proxy = nil
+		direct.DialTLS, direct.DialTLSContext = nil, nil
+		direct.DialContext = publicProfileDialContext(net.DefaultResolver.LookupIPAddr, dialer.DialContext)
+		transport = direct
+	}
 	setProfileRequestHeaders(req)
-	client := http.Client{Transport: f.Transport, Timeout: 5 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	client := http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 4 || !allowedProfileURL(req.URL, domains) {
 			return http.ErrUseLastResponse
 		}
@@ -377,6 +411,36 @@ func (f ProfilePictureFetcher) getProfileResource(ctx context.Context, rawURL st
 		return nil
 	}
 	return data
+}
+
+func publicProfileDialContext(
+	resolve func(context.Context, string) ([]net.IPAddr, error),
+	dial func(context.Context, string, string) (net.Conn, error),
+) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		addresses, err := resolve(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		lastErr := errors.New("profile destination has no public address")
+		for _, candidate := range addresses {
+			if candidate.Zone != "" || !utils.IsPublicIP(candidate.IP) {
+				continue
+			}
+			// Connect to the checked address. The HTTP transport keeps the
+			// original hostname for TLS verification and the Host header.
+			conn, err := dial(ctx, network, net.JoinHostPort(candidate.IP.String(), port))
+			if err == nil {
+				return conn, nil
+			}
+			lastErr = err
+		}
+		return nil, lastErr
+	}
 }
 
 func setProfileRequestHeaders(req *http.Request) {

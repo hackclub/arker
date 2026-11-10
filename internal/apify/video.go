@@ -246,5 +246,5 @@ func (c *Client) kvsCountingFetch(usage *models.FallbackUsage) mediaFetcher {
 }
 
 func (c *Client) profilePictureFetcher(platform string) archivers.ProfilePictureFetcher {
-	return archivers.ProfilePictureFetcher{Transport: c.http.Transport, UseGalleryDL: platform == "facebook" && c.facebookProfileLookup}
+	return archivers.ProfilePictureFetcher{Transport: c.profilePictureTransport, UseGalleryDL: platform == "facebook" && c.facebookProfileLookup}
 }

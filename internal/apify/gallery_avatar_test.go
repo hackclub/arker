@@ -3,8 +3,8 @@ package apify
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -37,21 +37,22 @@ func TestInstagramAvatarURLReadsTheAuthorsProfilePicture(t *testing.T) {
 // The profile picture is stored as avatar.<ext> beside the slides, never
 // counted as a slide, and reported in metadata.json.
 func TestBuildGalleryArchiveStoresAvatarOutsideTheCount(t *testing.T) {
-	client, _ := newTestClient(t, newFakeNetwork())
+	network := newFakeNetwork()
+	client, _ := newTestClient(t, network)
+	const avatarURL = "https://scontent.example.cdninstagram.com/avatar.jpg"
 	image := fakeJPEG(t)
 	avatar := fakeJPEG(t)
+	network.serve(avatarURL, avatar)
 	entries := []mediaEntry{{URL: "https://cdn.example/a.jpg", Type: "Photo"}}
 	meta := &archivers.GalleryMetadata{SourceURL: "https://example.com/post", Extractor: "instagram"}
 
-	var fetched []string
 	fetch := func(ctx context.Context, entry mediaEntry, dest string) (int64, error) {
-		fetched = append(fetched, entry.URL)
-		if entry.URL == "https://cdn.example/avatar.jpg" {
-			return int64(len(avatar)), os.WriteFile(dest, avatar, 0o644)
+		if entry.URL != entries[0].URL {
+			t.Fatalf("generic fetch called for %s", entry.URL)
 		}
 		return int64(len(image)), os.WriteFile(dest, image, 0o644)
 	}
-	result, completeness, totalBytes, err := client.buildGalleryArchive(context.Background(), entries, nil, "https://cdn.example/avatar.jpg", meta, map[string]any{}, fetch, io.Discard)
+	result, completeness, totalBytes, err := client.buildGalleryArchive(context.Background(), entries, nil, avatarURL, meta, map[string]any{}, fetch, io.Discard)
 	if err != nil {
 		t.Fatalf("buildGalleryArchive: %v", err)
 	}
@@ -79,7 +80,7 @@ func TestBuildGalleryArchiveStoresAvatarOutsideTheCount(t *testing.T) {
 	if stored.Avatar == nil || stored.Avatar.File != "avatar.jpg" {
 		t.Errorf("metadata.json avatar = %+v", stored.Avatar)
 	}
-	if strings.Contains(string(zipEntry(t, reader, "metadata.json")), "cdn.example/avatar") {
+	if strings.Contains(string(zipEntry(t, reader, "metadata.json")), avatarURL) {
 		t.Error("metadata.json must not keep the signed source URL of the avatar")
 	}
 }
@@ -87,30 +88,44 @@ func TestBuildGalleryArchiveStoresAvatarOutsideTheCount(t *testing.T) {
 // A profile picture the CDN refuses, or that is not an image, is left out;
 // the post is archived exactly as it would have been without one.
 func TestBuildGalleryArchiveAvatarFailureIsSkipped(t *testing.T) {
-	for name, avatarBody := range map[string][]byte{
-		"refused": nil,
-		"html":    []byte("<!DOCTYPE html><html><body>login</body></html>"),
+	const trustedURL = "https://scontent.example.cdninstagram.com/avatar.jpg"
+	const untrustedURL = "https://cdn.example/avatar.jpg"
+	for _, tc := range []struct {
+		name, url, redirect, body string
+		status, requests          int
+	}{
+		{"refused", trustedURL, "", "", 403, 1},
+		{"html", trustedURL, "", "<html>login</html>", 200, 1},
+		{"untrusted source", untrustedURL, "", "", 0, 0},
+		{"untrusted redirect", trustedURL, untrustedURL, "", 302, 1},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			client, _ := newTestClient(t, newFakeNetwork())
+			requests := 0
+			client.profilePictureTransport = billingTransport(func(req *http.Request) (*http.Response, error) {
+				requests++
+				if req.URL.String() != trustedURL {
+					t.Fatalf("unexpected avatar request: %s", req.URL)
+				}
+				response := httpResponse(req, tc.status, []byte(tc.body))
+				response.Header.Set("Location", tc.redirect)
+				return response, nil
+			})
 			image := fakeJPEG(t)
 			entries := []mediaEntry{{URL: "https://cdn.example/a.jpg", Type: "Photo"}}
-			meta := &archivers.GalleryMetadata{SourceURL: "https://example.com/post"}
+			meta := &archivers.GalleryMetadata{SourceURL: "https://example.com/post", Extractor: "instagram"}
 			fetch := func(ctx context.Context, entry mediaEntry, dest string) (int64, error) {
-				if entry.URL == "https://cdn.example/avatar.jpg" {
-					if avatarBody == nil {
-						return 0, fmt.Errorf("status 403")
-					}
-					return int64(len(avatarBody)), os.WriteFile(dest, avatarBody, 0o644)
+				if entry.URL != entries[0].URL {
+					t.Fatalf("generic fetch called for %s", entry.URL)
 				}
 				return int64(len(image)), os.WriteFile(dest, image, 0o644)
 			}
-			result, completeness, _, err := client.buildGalleryArchive(context.Background(), entries, nil, "https://cdn.example/avatar.jpg", meta, map[string]any{}, fetch, io.Discard)
+			result, completeness, _, err := client.buildGalleryArchive(context.Background(), entries, nil, tc.url, meta, map[string]any{}, fetch, io.Discard)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if completeness.State != archivers.CompletenessComplete {
-				t.Errorf("completeness = %+v", completeness)
+			if completeness.State != archivers.CompletenessComplete || requests != tc.requests {
+				t.Errorf("completeness = %+v, requests = %d (want %d)", completeness, requests, tc.requests)
 			}
 			if meta.Avatar != nil {
 				t.Errorf("avatar = %+v, want none", meta.Avatar)
