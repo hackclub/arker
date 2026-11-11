@@ -408,7 +408,7 @@ func (a *YtDlpArchiver) archive(ctx context.Context, url string, logWriter io.Wr
 			case "youtube":
 				id = metadata.ChannelID
 			}
-			profile = (ProfilePictureFetcher{Transport: a.profilePictureTransport, UseGalleryDL: true, UseMediaProxy: true}).Capture(ctx, metadata.Platform, handle, id, record, logWriter)
+			profile = (ProfilePictureFetcher{Transport: a.profilePictureTransport, UseGalleryDL: true}).Capture(ctx, metadata.Platform, handle, id, record, logWriter)
 		}
 	}
 

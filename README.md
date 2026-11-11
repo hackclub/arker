@@ -174,6 +174,10 @@ Separate objects are served by `GET|HEAD /avatar/:shortid/:type`, where
 the URL. Profile pictures are separate from media cards, post previews, and
 media completeness.
 
+Avatar metadata and image HTTP requests connect directly and check that the
+destination IP is public. Profile lookups delegated to gallery-dl still use
+the configured media proxy.
+
 Arker uses author fields from the captured post where available and can look
 up profiles on some platforms. This feature adds no paid scraper runs.
 Availability depends on the source returning an identifiable author and

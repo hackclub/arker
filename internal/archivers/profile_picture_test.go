@@ -362,28 +362,16 @@ func TestProfilePictureHostsAndHeaders(t *testing.T) {
 	}
 }
 
-func TestNativeProfilePictureUsesConfiguredProxy(t *testing.T) {
-	requests := make(chan string, 1)
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests <- r.Method + " " + r.Host
-		w.WriteHeader(http.StatusBadGateway)
-	}))
-	defer proxy.Close()
+func TestDirectProfileTransportIgnoresConfiguredProxy(t *testing.T) {
+	const proxyURL = "http://127.0.0.1:1"
+	t.Setenv("HTTPS_PROXY", proxyURL)
 	oldProxy := utils.YtDlpProxyURL()
-	utils.InitYtDlpProxy(proxy.URL)
+	utils.InitYtDlpProxy(proxyURL)
 	t.Cleanup(func() { utils.InitYtDlpProxy(oldProxy) })
 
-	fetcher := ProfilePictureFetcher{UseMediaProxy: true}
-	fetcher.Capture(context.Background(), "bluesky", "", "", map[string]any{
-		"author": map[string]any{"avatar": "https://cdn.bsky.app/avatar"},
-	}, io.Discard)
-	select {
-	case request := <-requests:
-		if request != "CONNECT cdn.bsky.app:443" {
-			t.Fatalf("proxy request = %q", request)
-		}
-	default:
-		t.Fatal("profile picture request bypassed configured proxy")
+	transport := newDirectProfileTransport(&http.Transport{Proxy: http.ProxyFromEnvironment})
+	if transport.Proxy != nil || transport.DialContext == nil {
+		t.Fatal("profile requests must use the direct dialer with proxies disabled")
 	}
 }
 

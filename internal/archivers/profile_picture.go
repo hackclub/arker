@@ -38,11 +38,9 @@ type ProfilePicture struct {
 }
 
 type ProfilePictureFetcher struct {
-	// Transport is a test override. Production uses direct egress or the
-	// configured media proxy.
-	Transport     http.RoundTripper
-	UseGalleryDL  bool
-	UseMediaProxy bool
+	// Transport overrides the direct, public-IP-checked transport in tests.
+	Transport    http.RoundTripper
+	UseGalleryDL bool
 }
 
 // Capture uses the post author's fields from the unsanitized
@@ -51,20 +49,6 @@ type ProfilePictureFetcher struct {
 func (f ProfilePictureFetcher) Capture(ctx context.Context, platform, handle, id string, record map[string]any, logWriter io.Writer, additionalURLs ...string) *ProfilePicture {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	if f.UseMediaProxy && f.Transport == nil {
-		if rawProxy := utils.YtDlpProxyURL(); rawProxy != "" {
-			proxy, err := url.Parse(rawProxy)
-			if err != nil {
-				fmt.Fprintln(logWriter, "Author profile picture skipped because the media proxy URL is invalid")
-				return nil
-			}
-			// The configured proxy owns destination resolution and egress.
-			// Requests still enforce the URL allowlist at every hop.
-			transport := &http.Transport{Proxy: http.ProxyURL(proxy), ForceAttemptHTTP2: true}
-			defer transport.CloseIdleConnections()
-			f.Transport = transport
-		}
-	}
 	candidates := append(profilePictureURLs(platform, record), additionalURLs...)
 	seen := make(map[string]bool, len(candidates))
 	for _, candidate := range candidates {
@@ -383,12 +367,8 @@ func (f ProfilePictureFetcher) getProfileResource(ctx context.Context, rawURL st
 		if !ok {
 			return nil // A custom default transport cannot enforce the direct dial policy.
 		}
-		direct := base.Clone()
+		direct := newDirectProfileTransport(base)
 		defer direct.CloseIdleConnections()
-		dialer := newPublicProfileDialer()
-		direct.Proxy = nil
-		direct.DialTLS, direct.DialTLSContext = nil, nil
-		direct.DialContext = dialer.DialContext
 		transport = direct
 	}
 	setProfileRequestHeaders(req)
@@ -412,6 +392,16 @@ func (f ProfilePictureFetcher) getProfileResource(ctx context.Context, rawURL st
 		return nil
 	}
 	return data
+}
+
+// Avatar HTTP requests connect directly so the dialer can check the
+// destination address. Only the gallery-dl lookup uses the media proxy.
+func newDirectProfileTransport(base *http.Transport) *http.Transport {
+	direct := base.Clone()
+	direct.Proxy = nil
+	direct.DialTLS, direct.DialTLSContext = nil, nil
+	direct.DialContext = newPublicProfileDialer().DialContext
+	return direct
 }
 
 var errNonPublicProfileAddress = errors.New("profile destination is not a public IP address")

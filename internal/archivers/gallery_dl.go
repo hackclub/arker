@@ -286,7 +286,7 @@ func (a *GalleryDLArchiver) Archive(ctx context.Context, url string, logWriter i
 	if sidecar := sidecars[media[0]]; sidecar != "" {
 		record = readGalleryJSON(filepath.Join(tmpDir, sidecar), io.Discard)
 	}
-	profile := (ProfilePictureFetcher{UseGalleryDL: true, UseMediaProxy: true}).Capture(ctx, metadata.Extractor, metadata.Author,
+	profile := (ProfilePictureFetcher{UseGalleryDL: true}).Capture(ctx, metadata.Extractor, metadata.Author,
 		galleryString(record, "owner_id", "user_id"), record, logWriter)
 
 	// Stream the ZIP so a large carousel never has to sit in memory.
