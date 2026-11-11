@@ -316,7 +316,7 @@
 		<div class="code-block">
 			<code>GET https://{{.baseURL}}/avatar/&lt;short_id&gt;/&lt;type&gt;</code>
 		</div>
-		<p>Serves the author's stored image for a <code>yt-dlp</code> or <code>gallery-dl</code> capture. Both manifests expose <code>profile_picture_url</code> when available. The archive result exposes it at <code>social_post.post.author.profile_picture_url</code>. This route supports <code>HEAD</code> for separately stored images. When a gallery ZIP contains the image, the URL points directly to its gallery file instead.</p>
+		<p>Serves the author's stored image for a <code>yt-dlp</code> or <code>gallery-dl</code> capture. Both manifests expose <code>profile_picture_url</code> when available. The archive result exposes it at <code>social_post.post.author.profile_picture_url</code> and <code>social_post.post.author.avatar_url</code>. This route supports <code>HEAD</code> for separately stored images. When a gallery ZIP contains the image, the URL points directly to its gallery file instead.</p>
 
 		<h3>Gallery Media File</h3>
 		<div class="code-block">

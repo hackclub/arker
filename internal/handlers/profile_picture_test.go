@@ -40,7 +40,8 @@ func TestProfilePictureExposure(t *testing.T) {
 	_, body := getResult(t, router, "vid01")
 	social := body["social_post"].(map[string]any)
 	author := social["post"].(map[string]any)["author"].(map[string]any)
-	if author["profile_picture_url"] != "https://archive.test/avatar/vid01/yt-dlp" || len(social["media"].([]any)) != 1 {
+	const wantAvatarURL = "https://archive.test/avatar/vid01/yt-dlp"
+	if author["profile_picture_url"] != wantAvatarURL || author["avatar_url"] != wantAvatarURL || len(social["media"].([]any)) != 1 {
 		t.Fatalf("social post = %#v", social)
 	}
 	manifest := httptest.NewRecorder()
@@ -80,7 +81,10 @@ func TestProfilePictureExposure(t *testing.T) {
 	_, body = getResult(t, router, "vid01")
 	author = body["social_post"].(map[string]any)["post"].(map[string]any)["author"].(map[string]any)
 	if _, exists := author["profile_picture_url"]; exists {
-		t.Fatalf("legacy author advertised a profile picture: %#v", author)
+		t.Fatalf("legacy author advertised profile_picture_url: %#v", author)
+	}
+	if _, exists := author["avatar_url"]; exists {
+		t.Fatalf("legacy author advertised avatar_url: %#v", author)
 	}
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/avatar/vid01/yt-dlp", nil))

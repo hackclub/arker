@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -384,10 +385,10 @@ func (f ProfilePictureFetcher) getProfileResource(ctx context.Context, rawURL st
 		}
 		direct := base.Clone()
 		defer direct.CloseIdleConnections()
-		dialer := &net.Dialer{Timeout: 2 * time.Second}
+		dialer := newPublicProfileDialer()
 		direct.Proxy = nil
 		direct.DialTLS, direct.DialTLSContext = nil, nil
-		direct.DialContext = publicProfileDialContext(net.DefaultResolver.LookupIPAddr, dialer.DialContext)
+		direct.DialContext = dialer.DialContext
 		transport = direct
 	}
 	setProfileRequestHeaders(req)
@@ -413,34 +414,26 @@ func (f ProfilePictureFetcher) getProfileResource(ctx context.Context, rawURL st
 	return data
 }
 
-func publicProfileDialContext(
-	resolve func(context.Context, string) ([]net.IPAddr, error),
-	dial func(context.Context, string, string) (net.Conn, error),
-) func(context.Context, string, string) (net.Conn, error) {
-	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, err
-		}
-		addresses, err := resolve(ctx, host)
-		if err != nil {
-			return nil, err
-		}
-		lastErr := errors.New("profile destination has no public address")
-		for _, candidate := range addresses {
-			if candidate.Zone != "" || !utils.IsPublicIP(candidate.IP) {
-				continue
-			}
-			// Connect to the checked address. The HTTP transport keeps the
-			// original hostname for TLS verification and the Host header.
-			conn, err := dial(ctx, network, net.JoinHostPort(candidate.IP.String(), port))
-			if err == nil {
-				return conn, nil
-			}
-			lastErr = err
-		}
-		return nil, lastErr
+var errNonPublicProfileAddress = errors.New("profile destination is not a public IP address")
+
+func newPublicProfileDialer() *net.Dialer {
+	return &net.Dialer{
+		Timeout: 4 * time.Second,
+		Control: publicProfileDialControl,
 	}
+}
+
+// publicProfileDialControl enforces public-IP egress on the resolved socket
+// address before connect, preserving net.Dialer's Happy Eyeballs behaviour.
+func publicProfileDialControl(network, address string, _ syscall.RawConn) error {
+	if network != "tcp4" && network != "tcp6" {
+		return errNonPublicProfileAddress
+	}
+	addrPort, err := netip.ParseAddrPort(address)
+	if err != nil || addrPort.Addr().Zone() != "" || !utils.IsPublicIP(net.IP(addrPort.Addr().AsSlice())) {
+		return errNonPublicProfileAddress
+	}
+	return nil
 }
 
 func setProfileRequestHeaders(req *http.Request) {

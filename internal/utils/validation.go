@@ -150,14 +150,13 @@ func isLocalhost(hostname string) bool {
 
 // IsPublicIP reports whether an address can be used for direct public egress.
 func IsPublicIP(ip net.IP) bool {
-	if !ip.IsGlobalUnicast() || isPrivateIP(ip) {
+	if !ip.IsGlobalUnicast() {
 		return false
 	}
-	addr, ok := netip.AddrFromSlice(ip)
-	if !ok {
+	addr, ok := unmappedAddr(ip)
+	if !ok || isPrivateAddr(addr) {
 		return false
 	}
-	addr = addr.Unmap()
 	if addr.Is6() && !publicIPv6Prefix.Contains(addr) {
 		return false
 	}
@@ -167,6 +166,14 @@ func IsPublicIP(ip net.IP) bool {
 		}
 	}
 	return true
+}
+
+func unmappedAddr(ip net.IP) (netip.Addr, bool) {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return netip.Addr{}, false
+	}
+	return addr.Unmap(), true
 }
 
 var publicIPv6Prefix = netip.MustParsePrefix("2000::/3")
@@ -182,48 +189,35 @@ var nonPublicEgressPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("2002::/16"),
 }
 
+var privateIPPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),      // This network
+	netip.MustParsePrefix("10.0.0.0/8"),     // RFC1918
+	netip.MustParsePrefix("100.64.0.0/10"),  // Shared address space
+	netip.MustParsePrefix("172.16.0.0/12"),  // RFC1918
+	netip.MustParsePrefix("192.168.0.0/16"), // RFC1918
+	netip.MustParsePrefix("127.0.0.0/8"),    // Loopback
+	netip.MustParsePrefix("169.254.0.0/16"), // Link-local
+	netip.MustParsePrefix("224.0.0.0/4"),    // Multicast
+	netip.MustParsePrefix("240.0.0.0/4"),    // Reserved
+	netip.MustParsePrefix("::/128"),         // Unspecified
+	netip.MustParsePrefix("::1/128"),        // Loopback
+	netip.MustParsePrefix("fe80::/10"),      // Link-local
+	netip.MustParsePrefix("fc00::/7"),       // Unique local
+	netip.MustParsePrefix("ff00::/8"),       // Multicast
+}
+
 // isPrivateIP checks if an IP address is in a private/internal range
 func isPrivateIP(ip net.IP) bool {
-	// IPv4 private ranges
-	privateRanges := []string{
-		"0.0.0.0/8",      // This network
-		"10.0.0.0/8",     // RFC1918
-		"100.64.0.0/10",  // Shared address space
-		"172.16.0.0/12",  // RFC1918
-		"192.168.0.0/16", // RFC1918
-		"127.0.0.0/8",    // Loopback
-		"169.254.0.0/16", // Link-local
-		"224.0.0.0/4",    // Multicast
-		"240.0.0.0/4",    // Reserved
-	}
+	addr, ok := unmappedAddr(ip)
+	return ok && isPrivateAddr(addr)
+}
 
-	// IPv6 private ranges
-	ipv6PrivateRanges := []string{
-		"::/128",    // Unspecified
-		"::1/128",   // Loopback
-		"fe80::/10", // Link-local
-		"fc00::/7",  // Unique local
-		"ff00::/8",  // Multicast
-	}
-
-	// Check IPv4 ranges
-	if ip.To4() != nil {
-		for _, rangeStr := range privateRanges {
-			_, privateNet, _ := net.ParseCIDR(rangeStr)
-			if privateNet.Contains(ip) {
-				return true
-			}
-		}
-	} else {
-		// Check IPv6 ranges
-		for _, rangeStr := range ipv6PrivateRanges {
-			_, privateNet, _ := net.ParseCIDR(rangeStr)
-			if privateNet.Contains(ip) {
-				return true
-			}
+func isPrivateAddr(addr netip.Addr) bool {
+	for _, prefix := range privateIPPrefixes {
+		if prefix.Contains(addr) {
+			return true
 		}
 	}
-
 	return false
 }
 

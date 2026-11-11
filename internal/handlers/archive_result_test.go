@@ -947,7 +947,7 @@ func TestApiArchiveResultGalleryReportsAuthorAvatarOutsideMedia(t *testing.T) {
 	}
 }
 
-// A bundle without a stored picture reports no avatar_url at all.
+// A bundle without a stored picture reports neither avatar_url nor profile_picture_url.
 func TestApiArchiveResultGalleryWithoutAvatarOmitsIt(t *testing.T) {
 	db := newHandlerLogTestDB(t)
 	store := storage.NewMemoryStorage()
@@ -960,5 +960,8 @@ func TestApiArchiveResultGalleryWithoutAvatarOmitsIt(t *testing.T) {
 	author := socialOf(t, body)["post"].(map[string]any)["author"].(map[string]any)
 	if _, ok := author["avatar_url"]; ok {
 		t.Errorf("author = %#v, want no avatar_url", author)
+	}
+	if _, ok := author["profile_picture_url"]; ok {
+		t.Errorf("author = %#v, want no profile_picture_url", author)
 	}
 }
