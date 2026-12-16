@@ -27,8 +27,10 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 	"github.com/riverqueue/river/rivertype"
 
+	"arker/internal/accesslog"
 	"arker/internal/apify"
 	"arker/internal/archivers"
+	"arker/internal/gitcache"
 	"arker/internal/handlers"
 	"arker/internal/models"
 	"arker/internal/monitoring"
@@ -97,6 +99,34 @@ type Config struct {
 	ApifyAPIToken      string        `envconfig:"APIFY_API_TOKEN"`
 	ApifyRunTimeout    time.Duration `envconfig:"APIFY_RUN_TIMEOUT" default:"10m"`      // bound on one actor run; overrunning runs are aborted
 	ApifyMaxRunCostUSD float64       `envconfig:"APIFY_MAX_RUN_COST_USD" default:"0.5"` // per-run spend that triggers a loud warning
+
+	// Git clone cache (unpacked repositories under CACHE_PATH served by
+	// /git/). Unbounded, unpacked copies can fill the server's disk. Sizes
+	// accept units ("20GiB", "500MB"); 0 disables a limit.
+	GitCacheMaxSize              string        `envconfig:"GIT_CACHE_MAX_SIZE" default:"20GiB"`           // total size of unpacked copies
+	GitCacheMinFree              string        `envconfig:"GIT_CACHE_MIN_FREE" default:"10GiB"`           // free disk space to always leave
+	GitCacheMaxIdle              time.Duration `envconfig:"GIT_CACHE_MAX_IDLE" default:"24h"`             // delete copies unused this long
+	GitCacheMaxConcurrentUnpacks int           `envconfig:"GIT_CACHE_MAX_CONCURRENT_UNPACKS" default:"4"` // parallel unpacks
+	GitCacheSweepInterval        time.Duration `envconfig:"GIT_CACHE_SWEEP_INTERVAL" default:"5m"`        // how often limits are re-checked
+}
+
+// gitCacheConfig converts the environment into gitcache limits.
+func gitCacheConfig(cfg Config) (gitcache.Config, error) {
+	maxBytes, err := gitcache.ParseByteSize(cfg.GitCacheMaxSize)
+	if err != nil {
+		return gitcache.Config{}, fmt.Errorf("GIT_CACHE_MAX_SIZE: %w", err)
+	}
+	minFree, err := gitcache.ParseByteSize(cfg.GitCacheMinFree)
+	if err != nil {
+		return gitcache.Config{}, fmt.Errorf("GIT_CACHE_MIN_FREE: %w", err)
+	}
+	return gitcache.Config{
+		Root:                 cfg.CachePath,
+		MaxBytes:             maxBytes,
+		MinFreeBytes:         minFree,
+		MaxIdle:              cfg.GitCacheMaxIdle,
+		MaxConcurrentUnpacks: cfg.GitCacheMaxConcurrentUnpacks,
+	}, nil
 }
 
 // CustomErrorHandler implements the River ErrorHandler interface and updates archive items.
@@ -701,6 +731,17 @@ func main() {
 	} else {
 		_ = os.Remove(probe)
 	}
+	gitCacheCfg, err := gitCacheConfig(cfg)
+	if err != nil {
+		log.Fatalf("Invalid git cache configuration: %v", err)
+	}
+	gitCache, err := gitcache.New(gitCacheCfg)
+	if err != nil {
+		log.Fatalf("Failed to initialize git cache: %v", err)
+	}
+	// Scanning copies left by the previous process walks the whole cache, and
+	// trimming it can delete many GiB, so neither blocks startup.
+	go gitCache.Run(context.Background(), cfg.GitCacheSweepInterval)
 
 	// Initialize browser monitoring
 	monitor := monitoring.GetGlobalMonitor()
@@ -813,7 +854,11 @@ func main() {
 
 	slog.Info("River job queue started successfully")
 
-	r := gin.Default()
+	// gin.New instead of gin.Default: gin's own logger records neither the
+	// User-Agent nor the forwarding headers a Cloudflare-tunneled request
+	// needs to be attributed (see internal/accesslog).
+	r := gin.New()
+	r.Use(accesslog.Middleware(nil), gin.Recovery())
 	if err := r.SetTrustedProxies(parseTrustedProxies(cfg.TrustedProxies)); err != nil {
 		log.Fatalf("Failed to configure trusted proxies: %v", err)
 	}
@@ -830,6 +875,7 @@ func main() {
 
 	// Setup routes
 	r.GET("/health", handlers.HealthCheckHandler(db))
+	r.GET("/robots.txt", handlers.ServeRobotsTxt)
 	r.GET("/metrics/browser", func(c *gin.Context) {
 		if !handlers.RequireLogin(c) {
 			return
@@ -925,7 +971,7 @@ func main() {
 	r.GET("/gallery/:shortid/raw", func(c *gin.Context) { handlers.ServeGalleryRawMetadata(c, storageInstance, db) })
 	r.GET("/gallery/:shortid/file/*filepath", func(c *gin.Context) { handlers.ServeGalleryFile(c, storageInstance, db) })
 
-	r.Any("/git/*path", func(c *gin.Context) { handlers.GitHandler(c, storageInstance, db, cfg.CachePath) })
+	r.Any("/git/*path", func(c *gin.Context) { handlers.GitHandler(c, storageInstance, db, gitCache) })
 
 	// Catch-all routes - MUST come last
 	r.GET("/:shortid/:type", func(c *gin.Context) { handlers.DisplayType(c, db) })

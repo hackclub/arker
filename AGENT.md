@@ -86,7 +86,8 @@ When using Amp with `make dev` running in another window:
 │   │   ├── api.go          # REST API endpoints
 │   │   ├── auth.go         # Authentication handlers
 │   │   ├── display.go      # Archive display pages
-│   │   ├── git.go          # Git HTTP backend
+│   │   ├── git.go          # Git HTTP backend (protocol-path gate + gitcache)
+│   │   ├── robots.go       # /robots.txt
 │   │   ├── itch_serve.go   # itch.io individual file serving
 │   │   ├── gallery_dl_serve.go # gallery-dl ZIP browsing + per-file serving
 │   │   ├── gallery_manifest.go # gallery manifest (status, metadata, card URLs)
@@ -103,6 +104,8 @@ When using Amp with `make dev` running in another window:
 │   ├── thumbnail/          # Derived preview images
 │   │   └── thumbnail.go    # Preserve social originals or derive page previews
 │   ├── monitoring/         # Browser process monitoring
+│   ├── gitcache/           # Bounded cache of unpacked repos for /git/ clones
+│   ├── accesslog/          # Per-request log: client IP, forwarding headers, User-Agent
 │   ├── utils/              # Shared utilities
 │   └── workers/            # Async job processing
 │       ├── queue.go        # Job queue management
@@ -159,7 +162,8 @@ When using Amp with `make dev` running in another window:
 - `GET /:shortid` - Archive display page with tabs for each type
 - `GET /archive/:shortid/:type` - Download specific archive type
 - `GET /archive/:shortid/mhtml/html` - View MHTML as rendered HTML
-- `GET /git/:shortid` - Git HTTP backend for cloning repositories
+- `/git/:shortid/*` - Read-only Git HTTP backend for cloning repositories; the bare `/git/:shortid` link redirects to the capture page (see Git Repository Access)
+- `GET /robots.txt` - Crawler directives (disallows `/git/`, `/admin/`, `/queue`, `/login`)
 - `GET /itch/:shortid/file/*filepath` - Stream individual files from itch.io game archives
 - `GET /itch/:shortid/list` - JSON list of files in itch.io game archive
 - `GET /gallery/:shortid/manifest` - Gallery capture status, normalized post metadata, and one absolute media URL per card in swipe order (the video manifest's counterpart; what API consumers should use). A post's soundtrack is reported in a top-level `music` block (`status` `stored`/`metadata_only`, title/artist/id, and `audio_url` when the bytes are in the bundle), never as a card: `media_count` is the slide count
@@ -198,12 +202,49 @@ When using Amp with `make dev` running in another window:
 git clone https://archive.hackclub.com/git/{shortid}
 ```
 
+Serving a clone needs the repository unpacked onto local disk
+(`internal/gitcache`). Unbounded, unpacked copies can fill the server's disk
+when a crawler walks many clone links. The rules that prevent this:
+
+- **Only git protocol requests unpack.** `info/refs` (upload-pack or dumb),
+  `git-upload-pack`, `HEAD` and object/pack paths do; the bare clone link
+  `/git/{shortid}` redirects to the capture page and anything else 404s
+  without touching disk. Pushes (`git-receive-pack`) are refused.
+- **The cache is capped** by size (`GIT_CACHE_MAX_SIZE`), free-space floor
+  (`GIT_CACHE_MIN_FREE`) and idle age (`GIT_CACHE_MAX_IDLE`), evicting least
+  recently used copies. A copy is never deleted while a request holds it, and
+  each copy is unpacked into a hidden `.unpack-*` directory and renamed into
+  place, so a clone never sees a partial repository. Concurrent requests for
+  one repo share one unpack.
+- **Restarts are accounted for**: copies already on disk are adopted at
+  startup (last use = directory mtime) and the cache is trimmed in the
+  background. Each use touches the directory's mtime.
+- **Crawlers are told to stay away**: `/robots.txt` disallows `/git/`, and
+  every `/git/` response carries `X-Robots-Tag: noindex, nofollow`.
+
+### Request logging
+
+Every request is logged by `internal/accesslog` as one `msg="HTTP request"`
+line (gin's default logger is not used). Production sits behind a Cloudflare
+tunnel, so `remote_addr` is the tunnel; the client is identified by
+`cf_connecting_ip`, `x_forwarded_for`, `cf_ray` and `user_agent`. These raw
+headers are evidence, not trusted input; `client_ip` is gin's `ClientIP()`,
+which honors only `TRUSTED_PROXIES`. Authorization, cookies and API-key
+headers are never logged, and secret-looking query parameters (and those in
+the Referer) are redacted.
+
 ## Configuration
 
 ### Environment Variables
 - `DB_URL` - PostgreSQL connection string
 - `STORAGE_PATH` - Archive storage directory (default: `./storage`)
-- `CACHE_PATH` - Git clone cache directory (default: `./cache`)
+- `CACHE_PATH` - Git clone cache directory (default: `./cache`). Bounded by the `GIT_CACHE_*` settings below.
+- `GIT_CACHE_MAX_SIZE` - Most disk the unpacked Git clone copies in `CACHE_PATH` may use (default: `20GiB`; units `KiB/MiB/GiB/TiB` or `KB/MB/GB/TB`; `0` = unlimited). Least recently used copies that no clone is reading are deleted first.
+- `GIT_CACHE_MIN_FREE` - Free space the Git cache always leaves on its filesystem (default: `10GiB`). When a clone would cross it and nothing idle can be deleted, `/git/` answers `503` with `Retry-After` instead of filling the disk.
+- `GIT_CACHE_MAX_IDLE` - Delete a Git clone copy unused for this long (default: `24h`).
+- `GIT_CACHE_MAX_CONCURRENT_UNPACKS` - Repositories unpacked at once (default: `4`).
+- `GIT_CACHE_SWEEP_INTERVAL` - How often the Git cache limits are re-checked (default: `5m`).
+- `TRUSTED_PROXIES` - Proxies whose `X-Forwarded-For` gin trusts for the logged `client_ip` (default: loopback and private ranges).
 - `MAX_WORKERS` - Worker pool size (default: `5`)
 - `PORT` - HTTP server port (default: `8080`)
 - `GIN_MODE` - Gin framework mode (`debug` for development)

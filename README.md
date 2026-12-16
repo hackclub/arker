@@ -41,7 +41,13 @@ The `.env` file is optional. If it doesn't exist, Arker will use environment var
 
 - `DB_URL` - PostgreSQL connection string (default: `host=localhost user=user password=pass dbname=arker port=5432 sslmode=disable`)
 - `STORAGE_PATH` - Archive storage directory (default: `./storage`) - *only used when `STORAGE_TYPE=filesystem`*
-- `CACHE_PATH` - Git clone cache directory (default: `./cache`)
+- `CACHE_PATH` - Git clone cache directory (default: `./cache`). Bounded by the `GIT_CACHE_*` settings below.
+- `GIT_CACHE_MAX_SIZE` - Most disk the unpacked Git clone copies in `CACHE_PATH` may use (default: `20GiB`; units `KiB/MiB/GiB/TiB` or `KB/MB/GB/TB`; `0` = unlimited). Least recently used copies that no clone is reading are deleted first.
+- `GIT_CACHE_MIN_FREE` - Free space the Git cache always leaves on its filesystem (default: `10GiB`). When a clone would cross it and nothing idle can be deleted, `/git/` answers `503` with `Retry-After` instead of filling the disk.
+- `GIT_CACHE_MAX_IDLE` - Delete a Git clone copy unused for this long (default: `24h`).
+- `GIT_CACHE_MAX_CONCURRENT_UNPACKS` - Repositories unpacked at once (default: `4`).
+- `GIT_CACHE_SWEEP_INTERVAL` - How often the Git cache limits are re-checked (default: `5m`).
+- `TRUSTED_PROXIES` - Proxies whose `X-Forwarded-For` gin trusts for the logged `client_ip` (default: loopback and private ranges).
 - `MAX_WORKERS` - Worker pool size (default: `5`)
 - `PORT` - HTTP server port (default: `8080`)
 - `SESSION_SECRET` - Session encryption key (auto-generated if not set)
